@@ -29,25 +29,27 @@
 --    while additionally requiring the ownership marker tag ('friendloop_manual_test_fixture' = ANY(tags)).
 --    This dual check ensures that neither an ID mismatch nor a tag query alone can accidentally
 --    delete or overwrite unrelated question rows.
--- 3. Execution Sequence:
---    Phase 1A: Setup (Admin SQL or script generates fixtures and returns the run IDs)
---    Phase 1B: Client Assertions (Regular authenticated user client queries and validates RLS filtering)
---    Phase 1C: Cleanup (Admin SQL or script removes the exact run fixtures using run IDs + tag)
+-- 3. Execution Sequence & Explicit ID Handoff Workflow:
+--    Phase 1A: Setup — Phase 1A generates the three unique IDs via gen_random_uuid() and outputs them.
+--    The operator copies those exact IDs into Phase 1B's targetFixtureIds and Phase 1C's cleanup block.
+--    Do NOT generate independent IDs in Phase 1B; only the IDs generated in Phase 1A exist in the database.
+--    Phase 1B: Client Assertions — Regular authenticated user client queries and validates RLS filtering on those exact IDs.
+--    Phase 1C: Cleanup — Admin SQL removes the exact run fixtures using those exact IDs + tag check.
 
 --------------------------------------------------------------------------------
 -- Phase 1A: Admin Fixture Setup (Execute in Supabase SQL Editor as Admin)
 --------------------------------------------------------------------------------
--- RUN FIXTURE ID GENERATION:
--- Every test run must use 3 unique UUIDs. Never use fixed or hardcoded UUIDs.
--- You can either:
---   Option A: Let the DO block below automatically generate 3 fresh UUIDs using gen_random_uuid().
---             The block outputs the generated UUIDs via RAISE NOTICE for use in Phase 1B and 1C.
---   Option B: Pre-generate 3 UUIDs (e.g. using `crypto.randomUUID()` in Node.js) and supply them
---             to the variables below or to an automated runner.
+-- RUN FIXTURE ID GENERATION & HANDOFF WORKFLOW:
+-- Phase 1A generates the three IDs using PostgreSQL gen_random_uuid() and outputs
+-- them via RAISE NOTICE.
+-- The operator copies those exact three IDs directly into:
+--   1. Phase 1B: targetFixtureIds parameter [approvedId, pendingId, inactiveId]
+--   2. Phase 1C: cleanup block variables
+-- Never generate independent UUIDs in Phase 1B, as they would not match the fixtures created in Phase 1A.
 
 DO $$
 DECLARE
-    -- Unique IDs generated for this test run (or substitute pre-generated UUIDs):
+    -- Unique IDs generated for this test run:
     v_run_fixture_approved_id UUID := gen_random_uuid();
     v_run_fixture_pending_id  UUID := gen_random_uuid();
     v_run_fixture_inactive_id UUID := gen_random_uuid();
@@ -97,7 +99,9 @@ BEGIN
     RAISE NOTICE '  Pending Review ID:    %', v_run_fixture_pending_id;
     RAISE NOTICE '  Inactive ID:          %', v_run_fixture_inactive_id;
     RAISE NOTICE '  Ownership Tag:        %', v_marker_tag;
-    RAISE NOTICE 'Use these exact 3 IDs in Phase 1B (client query) and Phase 1C (cleanup).';
+    RAISE NOTICE '================================================================';
+    RAISE NOTICE 'HANDOFF: The operator copies those exact IDs into Phase 1B (client query)';
+    RAISE NOTICE 'and Phase 1C (cleanup block).';
     RAISE NOTICE '================================================================';
 END $$;
 
@@ -110,21 +114,35 @@ END $$;
 -- Complete, copyable TypeScript example using a regular authenticated Supabase client.
 -- SECURITY RULE: NEVER use a service-role admin client here. This query must execute
 -- under a standard authenticated user session so that Row-Level Security is actively enforced.
+--
+-- WORKFLOW: The operator copies the exact 3 IDs output by Phase 1A into targetFixtureIds:
+--   [approvedId, pendingId, inactiveId]
+-- Do NOT generate new or independent IDs here; query only the IDs created in Phase 1A.
 /*
 import type { SupabaseClient } from '@supabase/supabase-js';
-
-export function generateTestFixtureIds(): [string, string, string] {
-  return [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
-}
 
 export async function verifyQuestionLibraryRls(
   authenticatedUserClient: SupabaseClient,
   targetFixtureIds: [string, string, string] | string[]
 ): Promise<void> {
+  // Input validation: require exactly three distinct fixture IDs
   if (!targetFixtureIds || targetFixtureIds.length !== 3) {
     throw new Error(
-      `[Phase 1B Error] targetFixtureIds must contain exactly 3 unique run fixture IDs (approved, pending, inactive).`
+      `[Phase 1B Error] targetFixtureIds must contain exactly 3 fixture IDs (approved, pending, inactive).`
     );
+  }
+
+  const distinctIds = new Set(targetFixtureIds);
+  if (distinctIds.size !== 3) {
+    throw new Error(
+      `[Phase 1B Error] targetFixtureIds must contain exactly 3 distinct fixture IDs; duplicate IDs were provided.`
+    );
+  }
+
+  for (const id of targetFixtureIds) {
+    if (typeof id !== 'string' || !id.trim()) {
+      throw new Error(`[Phase 1B Error] Each fixture ID in targetFixtureIds must be a non-empty string UUID.`);
+    }
   }
 
   const { data, error } = await authenticatedUserClient

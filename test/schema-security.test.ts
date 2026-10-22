@@ -330,6 +330,11 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       expect(phase1aBlock).toContain("'friendloop_manual_test_fixture'");
       expect(phase1aBlock).toMatch(/ARRAY\[v_marker_tag\]/);
 
+      // Assert explicit ID handoff workflow: Phase 1A generates the IDs, operator copies them to 1B and 1C
+      expect(manualSql).toMatch(/Phase 1A generates the three unique IDs via gen_random_uuid\(\)/i);
+      expect(manualSql).toMatch(/operator copies those exact IDs into Phase 1B(?:'s)? targetFixtureIds and Phase 1C/i);
+      expect(manualSql).toMatch(/Do NOT generate independent IDs in Phase 1B/i);
+
       // Assert Phase 1C enforces dual safeguards: specific run IDs AND ownership tag
       const phase1cBlock = manualSql.slice(indexCleanup);
       expect(phase1cBlock).toMatch(/DELETE FROM public\.question_library[\s\S]*?WHERE id IN[\s\S]*?ANY\(tags\)/);
@@ -341,9 +346,19 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       expect(phase1bBlock).toMatch(/import\s+type\s*\{\s*SupabaseClient\s*\}\s*from\s*'@supabase\/supabase-js'/);
       // createClient is unused in Phase 1B and must not be imported
       expect(phase1bBlock).not.toMatch(/import\s*\{[^}]*createClient[^}]*\}\s*from\s*'@supabase\/supabase-js'/);
-      // targetFixtureIds is dynamically provided without hardcoded default UUIDs
+      // Independent ID generation regression prevention: Phase 1B must NOT generate new UUIDs
+      expect(manualSql).not.toContain('generateTestFixtureIds');
+      expect(phase1bBlock).not.toMatch(/generateTestFixtureIds/);
+      expect(phase1bBlock).not.toMatch(/crypto\.randomUUID/);
+
+      // Phase 1B input validation: targetFixtureIds must contain exactly three distinct non-empty fixture IDs
       expect(phase1bBlock).toMatch(/targetFixtureIds:\s*\[string,\s*string,\s*string\]\s*\|\s*string\[\]/);
-      expect(phase1bBlock).toMatch(/export function generateTestFixtureIds/);
+      expect(phase1bBlock).toMatch(/if\s*\(!targetFixtureIds\s*\|\|\s*targetFixtureIds\.length\s*!==\s*3\)/);
+      expect(phase1bBlock).toMatch(/const distinctIds = new Set\(targetFixtureIds\);/);
+      expect(phase1bBlock).toMatch(/if\s*\(distinctIds\.size\s*!==\s*3\)/);
+      expect(phase1bBlock).toMatch(/targetFixtureIds must contain exactly 3 distinct fixture IDs/i);
+      expect(phase1bBlock).toMatch(/typeof id !== 'string' \|\| !id\.trim\(\)/);
+
       expect(phase1bBlock).toMatch(/authenticatedUserClient\s*\.from\('question_library'\)/);
       // Service role client must never be used for client RLS query
       expect(phase1bBlock).not.toMatch(/adminClient\s*\.from\('question_library'\)/);
