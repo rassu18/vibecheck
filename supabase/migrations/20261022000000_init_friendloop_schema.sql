@@ -3,8 +3,29 @@
 -- Covers: profiles, groups, group_members, question_library (curated & reviewed)
 -- Security: Non-recursive RLS, atomic RPCs, search_path isolation, strict grants.
 
--- 1. Ensure cryptographic extensions exist
-CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA extensions;
+-- 1. Ensure cryptographic extensions exist in extensions schema (relocate if already in public)
+CREATE SCHEMA IF NOT EXISTS extensions;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto'
+    ) THEN
+        CREATE EXTENSION "pgcrypto" WITH SCHEMA extensions;
+    ELSIF EXISTS (
+        SELECT 1 FROM pg_extension e
+        JOIN pg_namespace n ON e.extnamespace = n.oid
+        WHERE e.extname = 'pgcrypto' AND n.nspname != 'extensions'
+    ) THEN
+        BEGIN
+            ALTER EXTENSION "pgcrypto" SET SCHEMA extensions;
+        EXCEPTION WHEN OTHERS THEN
+            -- In managed environments with restricted extension relocation,
+            -- pgcrypto remains in its existing schema.
+            NULL;
+        END;
+    END IF;
+END $$;
 
 -- ============================================================================
 -- 1. PROFILES TABLE
@@ -39,8 +60,8 @@ BEGIN
     v_raw_name := new.raw_user_meta_data->>'display_name';
 
     IF v_raw_name IS NOT NULL THEN
-        -- Strip null bytes and control characters
-        v_clean_name := trim(regexp_replace(v_raw_name, '[\x00-\x1F\x7F-\x9F]', '', 'g'));
+        -- Strip control characters using POSIX [[:cntrl:]] (PostgreSQL-safe without null-byte syntax)
+        v_clean_name := trim(regexp_replace(v_raw_name, '[[:cntrl:]]', '', 'g'));
         IF char_length(v_clean_name) < 2 THEN
             v_clean_name := 'Guest ' || substr(new.id::text, 1, 6);
         ELSIF char_length(v_clean_name) > 30 THEN
@@ -169,7 +190,12 @@ BEGIN
         v_len := p_length;
     END IF;
 
-    v_bytes := extensions.gen_random_bytes(v_len);
+    -- Resolve gen_random_bytes from extensions or public robustly
+    BEGIN
+        v_bytes := extensions.gen_random_bytes(v_len);
+    EXCEPTION WHEN undefined_function THEN
+        v_bytes := public.gen_random_bytes(v_len);
+    END;
     FOR i IN 0..(v_len - 1) LOOP
         v_index := (get_byte(v_bytes, i) % v_chars_len) + 1;
         v_result := v_result || substr(v_chars, v_index, 1);
@@ -178,8 +204,9 @@ BEGIN
 END;
 $$;
 
--- Non-recursive helper: checks if a user is a member of a group
-CREATE OR REPLACE FUNCTION public.is_group_member(p_group_id UUID, p_user_id UUID DEFAULT auth.uid())
+-- Non-recursive helper: checks if the current caller (auth.uid()) is a member of a group.
+-- Hardcodes auth.uid() to eliminate information leakage (cannot probe arbitrary user IDs).
+CREATE OR REPLACE FUNCTION public.is_group_member(p_group_id UUID)
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
@@ -190,12 +217,13 @@ AS $$
         SELECT 1
         FROM public.group_members
         WHERE group_id = p_group_id
-          AND user_id = coalesce(p_user_id, auth.uid())
+          AND user_id = auth.uid()
     );
 $$;
 
--- Non-recursive helper: checks if two users share at least one mutual group
-CREATE OR REPLACE FUNCTION public.share_common_group(p_user_a UUID, p_user_b UUID DEFAULT auth.uid())
+-- Non-recursive helper: checks if another user shares at least one mutual group with the current caller (auth.uid()).
+-- Hardcodes auth.uid() to eliminate information leakage (cannot probe arbitrary user pairs).
+CREATE OR REPLACE FUNCTION public.share_common_group(p_other_user_id UUID)
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
@@ -206,13 +234,14 @@ AS $$
         SELECT 1
         FROM public.group_members gm1
         JOIN public.group_members gm2 ON gm1.group_id = gm2.group_id
-        WHERE gm1.user_id = p_user_a
-          AND gm2.user_id = coalesce(p_user_b, auth.uid())
+        WHERE gm1.user_id = p_other_user_id
+          AND gm2.user_id = auth.uid()
     );
 $$;
 
--- Non-recursive helper: checks if a user is the room creator
-CREATE OR REPLACE FUNCTION public.is_group_creator(p_group_id UUID, p_user_id UUID DEFAULT auth.uid())
+-- Non-recursive helper: checks if the current caller (auth.uid()) is the room creator.
+-- Hardcodes auth.uid() to eliminate information leakage (cannot probe arbitrary creator relationships).
+CREATE OR REPLACE FUNCTION public.is_group_creator(p_group_id UUID)
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
@@ -223,7 +252,7 @@ AS $$
         SELECT 1
         FROM public.groups
         WHERE id = p_group_id
-          AND creator_id = coalesce(p_user_id, auth.uid())
+          AND creator_id = auth.uid()
     );
 $$;
 
@@ -252,7 +281,7 @@ BEGIN
     END IF;
 
     -- Validate input bounds & strip control chars
-    v_clean_name := trim(regexp_replace(coalesce(p_name, ''), '[\x00-\x1F\x7F-\x9F]', '', 'g'));
+    v_clean_name := trim(regexp_replace(coalesce(p_name, ''), '[[:cntrl:]]', '', 'g'));
     IF char_length(v_clean_name) < 2 OR char_length(v_clean_name) > 50 THEN
         RAISE EXCEPTION 'Group name must be between 2 and 50 characters' USING ERRCODE = '22000';
     END IF;
@@ -417,7 +446,7 @@ BEGIN
         RAISE EXCEPTION 'Group ID is required' USING ERRCODE = '22000';
     END IF;
 
-    IF NOT public.is_group_creator(p_group_id, v_user_id) THEN
+    IF NOT public.is_group_creator(p_group_id) THEN
         RAISE EXCEPTION 'Only the room creator can rotate the invite token' USING ERRCODE = '42501';
     END IF;
 
@@ -453,7 +482,7 @@ FOR SELECT
 TO authenticated
 USING (
     id = auth.uid()
-    OR public.share_common_group(id, auth.uid())
+    OR public.share_common_group(id)
 );
 
 CREATE POLICY "profiles_update_own"
@@ -472,7 +501,7 @@ ON public.groups
 FOR SELECT
 TO authenticated
 USING (
-    public.is_group_member(id, auth.uid())
+    public.is_group_member(id)
 );
 
 -- Note: Direct INSERT is intentionally NOT permitted via RLS or grants.
@@ -502,20 +531,24 @@ ON public.group_members
 FOR SELECT
 TO authenticated
 USING (
-    public.is_group_member(group_id, auth.uid())
+    public.is_group_member(group_id)
 );
 
 -- Note: Direct INSERT or UPDATE is intentionally NOT permitted via RLS or grants.
 -- Memberships must be created via create_group_secure() or join_group_via_invite().
 
--- A member can leave (if not creator), or the creator can kick members
+-- A member can leave (if not creator), or the creator can kick members.
+-- Enforces creator membership integrity: a creator cannot delete their own creator row while the group exists.
 CREATE POLICY "group_members_delete_policy"
 ON public.group_members
 FOR DELETE
 TO authenticated
 USING (
-    (user_id = auth.uid() AND role != 'creator')
-    OR public.is_group_creator(group_id, auth.uid())
+    role != 'creator'
+    AND (
+        user_id = auth.uid()
+        OR public.is_group_creator(group_id)
+    )
 );
 
 -- ----------------------------------------------------------------------------
@@ -566,14 +599,14 @@ REVOKE ALL ON FUNCTION public.generate_secure_token(INT) FROM PUBLIC, anon, auth
 REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 
 -- RLS helper functions: granted to authenticated
-REVOKE ALL ON FUNCTION public.is_group_member(UUID, UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.is_group_member(UUID, UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public.is_group_member(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_group_member(UUID) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.share_common_group(UUID, UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.share_common_group(UUID, UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public.share_common_group(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.share_common_group(UUID) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.is_group_creator(UUID, UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.is_group_creator(UUID, UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public.is_group_creator(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_group_creator(UUID) TO authenticated;
 
 -- Application RPCs:
 -- Preview is accessible to both anon & authenticated (returns only public metadata)

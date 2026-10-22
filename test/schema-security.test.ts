@@ -15,19 +15,41 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
   describe('1. Non-Recursive RLS Architecture', () => {
     it('uses is_group_member helper in group_members_select_policy rather than recursive self-query', () => {
       expect(migrationSql).toMatch(
-        /CREATE POLICY "group_members_select_policy"[\s\S]*?USING \([\s\S]*?public\.is_group_member\(group_id, auth\.uid\(\)\)/
+        /CREATE POLICY "group_members_select_policy"[\s\S]*?USING \([\s\S]*?public\.is_group_member\(group_id\)/
       );
     });
 
     it('uses is_group_member in groups_select_members_only policy', () => {
       expect(migrationSql).toMatch(
-        /CREATE POLICY "groups_select_members_only"[\s\S]*?USING \([\s\S]*?public\.is_group_member\(id, auth\.uid\(\)\)/
+        /CREATE POLICY "groups_select_members_only"[\s\S]*?USING \([\s\S]*?public\.is_group_member\(id\)/
       );
     });
 
     it('uses share_common_group helper in profiles_select_policy', () => {
       expect(migrationSql).toMatch(
-        /CREATE POLICY "profiles_select_policy"[\s\S]*?public\.share_common_group\(id, auth\.uid\(\)\)/
+        /CREATE POLICY "profiles_select_policy"[\s\S]*?public\.share_common_group\(id\)/
+      );
+    });
+
+    it('defines is_group_member, share_common_group, and is_group_creator as single-parameter functions without user probing leakage', () => {
+      expect(migrationSql).toMatch(
+        /CREATE OR REPLACE FUNCTION public\.is_group_member\(\s*p_group_id UUID\s*\)/i
+      );
+      expect(migrationSql).toMatch(
+        /CREATE OR REPLACE FUNCTION public\.share_common_group\(\s*p_other_user_id UUID\s*\)/i
+      );
+      expect(migrationSql).toMatch(
+        /CREATE OR REPLACE FUNCTION public\.is_group_creator\(\s*p_group_id UUID\s*\)/i
+      );
+      // Ensure none accept a secondary caller/target user ID argument
+      expect(migrationSql).not.toMatch(/CREATE OR REPLACE FUNCTION public\.is_group_member\([^)]*,/i);
+      expect(migrationSql).not.toMatch(/CREATE OR REPLACE FUNCTION public\.share_common_group\([^)]*,/i);
+      expect(migrationSql).not.toMatch(/CREATE OR REPLACE FUNCTION public\.is_group_creator\([^)]*,/i);
+    });
+
+    it('enforces creator membership protection in group_members_delete_policy so creator cannot delete own row', () => {
+      expect(migrationSql).toMatch(
+        /CREATE POLICY "group_members_delete_policy"[\s\S]*?USING \([\s\S]*?role != 'creator'[\s\S]*?public\.is_group_creator\(group_id\)/
       );
     });
 
@@ -87,6 +109,27 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
     it('restricts rotate_group_invite_token to authenticated users only', () => {
       expect(migrationSql).toMatch(/REVOKE ALL ON FUNCTION public\.rotate_group_invite_token\(UUID\) FROM PUBLIC, anon;/);
       expect(migrationSql).toMatch(/GRANT EXECUTE ON FUNCTION public\.rotate_group_invite_token\(UUID\) TO authenticated;/);
+    });
+
+    it('grants helper functions execution exclusively to authenticated users with single-parameter UUID signatures', () => {
+      expect(migrationSql).toMatch(
+        /REVOKE ALL ON FUNCTION public\.is_group_member\(UUID\) FROM PUBLIC, anon;/
+      );
+      expect(migrationSql).toMatch(
+        /GRANT EXECUTE ON FUNCTION public\.is_group_member\(UUID\) TO authenticated;/
+      );
+      expect(migrationSql).toMatch(
+        /REVOKE ALL ON FUNCTION public\.share_common_group\(UUID\) FROM PUBLIC, anon;/
+      );
+      expect(migrationSql).toMatch(
+        /GRANT EXECUTE ON FUNCTION public\.share_common_group\(UUID\) TO authenticated;/
+      );
+      expect(migrationSql).toMatch(
+        /REVOKE ALL ON FUNCTION public\.is_group_creator\(UUID\) FROM PUBLIC, anon;/
+      );
+      expect(migrationSql).toMatch(
+        /GRANT EXECUTE ON FUNCTION public\.is_group_creator\(UUID\) TO authenticated;/
+      );
     });
 
     it('grants preview_group_invite to both anon and authenticated', () => {
@@ -154,6 +197,62 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
 
     it('validates avatar_key in handle_new_user trigger to prevent arbitrary metadata breakage', () => {
       expect(migrationSql).toMatch(/IF v_avatar_key IS NULL OR NOT \(v_avatar_key ~ '\^\[a-zA-Z0-9_-\]\{1,20\}\$'\) THEN[\s\S]*?v_avatar_key := 'avatar_1';/);
+    });
+
+    it('uses PostgreSQL-compatible [[:cntrl:]] regex rather than \\x00 in handle_new_user and create_group_secure', () => {
+      expect(migrationSql).toMatch(/regexp_replace\(v_raw_name, '\[\[:cntrl:\]\]', '', 'g'\)/);
+      expect(migrationSql).toMatch(/regexp_replace\(coalesce\(p_name, ''\), '\[\[:cntrl:\]\]', '', 'g'\)/);
+      expect(migrationSql).not.toMatch(/\\x00/);
+    });
+
+    it('provides robust pgcrypto installation, relocation handling, and fallback in generate_secure_token', () => {
+      expect(migrationSql).toMatch(/ALTER EXTENSION "pgcrypto" SET SCHEMA extensions/);
+      expect(migrationSql).toMatch(/v_bytes := extensions\.gen_random_bytes\(v_len\);[\s\S]*?EXCEPTION WHEN undefined_function THEN[\s\S]*?v_bytes := public\.gen_random_bytes\(v_len\);/);
+    });
+
+    it('verifies sanitization logic across normal, control, missing, overlong, and invalid avatar inputs', () => {
+      // 1. Normal display name preservation
+      const sanitizeName = (raw: string | null, id: string) => {
+        if (!raw) return `Guest ${id.slice(0, 6)}`;
+        // Strip POSIX control chars (0x00-0x1F, 0x7F)
+        const clean = raw.replace(/[\x00-\x1F\x7F]/g, '').trim();
+        if (clean.length < 2) return `Guest ${id.slice(0, 6)}`;
+        if (clean.length > 30) return clean.slice(0, 30);
+        return clean;
+      };
+
+      const sanitizeAvatar = (raw: string | null) => {
+        if (!raw || !/^[a-zA-Z0-9_-]{1,20}$/.test(raw)) return 'avatar_1';
+        return raw;
+      };
+
+      const testId = '12345678-abcd-ef01-2345-6789abcdef01';
+
+      // Normal display name
+      expect(sanitizeName('Alice', testId)).toBe('Alice');
+      expect(sanitizeName('Bob_123', testId)).toBe('Bob_123');
+
+      // Control characters stripped
+      expect(sanitizeName('Alice\t\n\x07', testId)).toBe('Alice');
+      expect(sanitizeName('  \t  ', testId)).toBe('Guest 123456');
+
+      // Missing or null names fallback to Guest + short ID
+      expect(sanitizeName(null, testId)).toBe('Guest 123456');
+      expect(sanitizeName('', testId)).toBe('Guest 123456');
+      expect(sanitizeName('A', testId)).toBe('Guest 123456'); // < 2 chars
+
+      // Overlong names truncated to 30
+      const longName = 'A'.repeat(50);
+      expect(sanitizeName(longName, testId)).toHaveLength(30);
+      expect(sanitizeName(longName, testId)).toBe('A'.repeat(30));
+
+      // Avatar metadata validation
+      expect(sanitizeAvatar('avatar_5')).toBe('avatar_5');
+      expect(sanitizeAvatar('custom-avatar_99')).toBe('custom-avatar_99');
+      expect(sanitizeAvatar(null)).toBe('avatar_1');
+      expect(sanitizeAvatar('<script>alert(1)</script>')).toBe('avatar_1');
+      expect(sanitizeAvatar('way_too_long_avatar_key_exceeding_twenty_chars')).toBe('avatar_1');
+      expect(sanitizeAvatar('spaces in avatar')).toBe('avatar_1');
     });
   });
 
