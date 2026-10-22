@@ -32,6 +32,7 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
   const { user, isLoading: isAuthLoading, initializeGuest, updateProfile } = useProfile();
   const {
     status,
+    realtimeStatus,
     group,
     members,
     isCreator,
@@ -47,6 +48,16 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
   const [copySuccess, setCopySuccess] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+
+  // Clear copy feedback if access or active status is lost
+  const [prevStatus, setPrevStatus] = useState(status);
+  if (prevStatus !== status) {
+    setPrevStatus(status);
+    if (status !== "active") {
+      setCopySuccess(false);
+      setCopyError(null);
+    }
+  }
 
   const handleCopyToken = async () => {
     if (!group?.invite_token) return;
@@ -252,11 +263,21 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
             {/* Header: Room Title & Live Stats */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#23283E] pb-4 mb-5">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 mb-1">
+                <div className="flex items-center gap-2 mb-1 flex-wrap">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
                     <span>Active Lobby</span>
                   </span>
+                  {realtimeStatus === "degraded" && (
+                    <span
+                      data-testid="realtime-status-degraded"
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/25"
+                      title="Live connection degraded. Use the Refresh button to check for updates."
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      <span>Live sync paused</span>
+                    </span>
+                  )}
                   <span className="text-[11px] font-mono text-zinc-400">
                     {members.length} {members.length === 1 ? "player" : "players"}
                   </span>

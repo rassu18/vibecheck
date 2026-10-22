@@ -36,8 +36,15 @@ export type LobbyStatus =
   | 'error'
   | 'active';
 
+export type RealtimeStatus =
+  | 'connected'
+  | 'connecting'
+  | 'degraded'
+  | 'disconnected';
+
 export interface UseRoomLobbyReturn {
   status: LobbyStatus;
+  realtimeStatus: RealtimeStatus;
   group: LobbyGroup | null;
   members: LobbyMember[];
   isCreator: boolean;
@@ -79,6 +86,22 @@ export function useRoomLobby(
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isRotatingToken, setIsRotatingToken] = useState(false);
   const [rotateError, setRotateError] = useState<string | null>(null);
+
+  // Clear stale data during render if groupId route param changes
+  const [prevGroupId, setPrevGroupId] = useState(groupId);
+  if (prevGroupId !== groupId) {
+    setPrevGroupId(groupId);
+    setGroup(null);
+    setMembers([]);
+    setHasLoaded(false);
+    setIsNotMember(false);
+    setFetchError(null);
+  }
+
+  const [realtimeState, setRealtimeState] = useState<{
+    groupId: string | null;
+    status: 'SUBSCRIBED' | 'CHANNEL_ERROR' | 'TIMED_OUT' | 'CLOSED' | null;
+  }>({ groupId: null, status: null });
 
   const isMountedRef = useRef(true);
   const requestIdRef = useRef(0);
@@ -288,10 +311,84 @@ export function useRoomLobby(
     status = 'active';
   }
 
+  let realtimeStatus: RealtimeStatus = 'disconnected';
+  if (status === 'active') {
+    if (realtimeState.groupId !== groupId || realtimeState.status === null) {
+      realtimeStatus = 'connecting';
+    } else if (realtimeState.status === 'SUBSCRIBED') {
+      realtimeStatus = 'connected';
+    } else if (
+      realtimeState.status === 'CHANNEL_ERROR' ||
+      realtimeState.status === 'TIMED_OUT'
+    ) {
+      realtimeStatus = 'degraded';
+    } else {
+      realtimeStatus = 'disconnected';
+    }
+  }
+
+  // Realtime subscription: scoped strictly to group_members for current room.
+  // Employs Event-as-Signal pattern with debounced authoritative re-fetch.
+  useEffect(() => {
+    // Only subscribe when status is active, user is present, and groupId is valid
+    if (status !== 'active' || !user || !groupId) {
+      return;
+    }
+
+    let isEffectActive = true;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleDebouncedRefresh = () => {
+      if (!isEffectActive) return;
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+      }
+      debounceTimer = setTimeout(() => {
+        if (isEffectActive) {
+          void fetchLobbyData();
+        }
+      }, 200);
+    };
+
+    const channel = supabase
+      .channel(`room-lobby:${groupId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'group_members',
+          filter: `group_id=eq.${groupId}`,
+        },
+        () => {
+          // Event as signal: never merge raw payload; trigger debounced authoritative query
+          scheduleDebouncedRefresh();
+        }
+      )
+      .subscribe((subStatus) => {
+        if (!isEffectActive) return;
+        setRealtimeState({ groupId, status: subStatus });
+
+        if (subStatus === 'SUBSCRIBED') {
+          // Authoritative catch-up refresh on connection or reconnection
+          void fetchLobbyData();
+        }
+      });
+
+    return () => {
+      isEffectActive = false;
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+      }
+      void supabase.removeChannel(channel);
+    };
+  }, [status, groupId, user, supabase, fetchLobbyData]);
+
   const isLoading = status === 'loading';
 
   return {
     status,
+    realtimeStatus,
     group,
     members,
     isCreator,
