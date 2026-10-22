@@ -90,17 +90,47 @@ function ProfileSetupDialog({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const triggerElementRef = useRef<HTMLElement | null>(null);
 
-  // Focus input on mount
+  // Focus input on mount & remember triggering element for restoration
   useEffect(() => {
+    triggerElementRef.current = (document.activeElement as HTMLElement) || null;
     inputRef.current?.focus();
+
+    return () => {
+      triggerElementRef.current?.focus();
+    };
   }, []);
 
-  // Handle ESC key to dismiss
+  // Handle ESC key to dismiss & Tab focus trapping
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !isSubmitting) {
         onClose();
+        return;
+      }
+
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusable.length === 0) return;
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+
+        if (e.shiftKey) {
+          if (document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
       }
     };
 
@@ -174,7 +204,10 @@ function ProfileSetupDialog({
         }
       }}
     >
-      <div className="relative w-full max-w-md rounded-2xl bg-[#141726] border border-[#272D45] p-5 sm:p-6 shadow-2xl text-left overflow-hidden arcade-glow animate-in zoom-in-95 duration-200 min-w-0">
+      <div
+        ref={dialogRef}
+        className="relative w-full max-w-md rounded-2xl bg-[#141726] border border-[#272D45] p-5 sm:p-6 shadow-2xl text-left overflow-hidden arcade-glow animate-in zoom-in-95 duration-200 min-w-0"
+      >
         {/* Modal Header */}
         <div className="flex items-start justify-between gap-3 border-b border-[#23283E] pb-3.5 mb-4">
           <div className="flex items-center gap-2.5 min-w-0">

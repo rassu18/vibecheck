@@ -1,32 +1,46 @@
 "use client";
 
 import React, { useState } from "react";
-import { Sparkles, ArrowRight, Info, Edit3 } from "lucide-react";
+import { Sparkles, ArrowRight, Edit3 } from "lucide-react";
 import { useProfile } from "@/lib/hooks/useProfile";
 import {
   ProfileSetupModal,
   AVATAR_METAS,
 } from "@/components/ProfileSetupModal";
+import { CreateGroupModal } from "@/components/CreateGroupModal";
 import type { AvatarPreset } from "@/lib/validation/group";
+import type { CreateGroupSecureResult } from "@/lib/supabase/types";
 
 export function CreateGroupButton() {
   const { profile, initializeGuest, updateProfile } = useProfile();
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
-  const [showPreviewNotice, setShowPreviewNotice] = useState(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [isCreateGroupModalOpen, setIsCreateGroupModalOpen] = useState(false);
+  const [lastCreatedGroup, setLastCreatedGroup] = useState<CreateGroupSecureResult | null>(null);
 
   const handleMainButtonClick = () => {
     if (!profile) {
-      setIsEditing(false);
-      setIsModalOpen(true);
+      setIsEditingProfile(false);
+      setIsProfileModalOpen(true);
     } else {
-      setShowPreviewNotice(true);
+      setIsCreateGroupModalOpen(true);
     }
   };
 
   const handleEditProfile = () => {
-    setIsEditing(true);
-    setIsModalOpen(true);
+    setIsEditingProfile(true);
+    setIsProfileModalOpen(true);
+  };
+
+  const handleProfileSuccess = () => {
+    // If completing onboarding from unauthenticated state, seamlessly open create group
+    if (!isEditingProfile) {
+      setIsCreateGroupModalOpen(true);
+    }
+  };
+
+  const handleGroupSuccess = (group: CreateGroupSecureResult) => {
+    setLastCreatedGroup(group);
   };
 
   const activeAvatarMeta = profile
@@ -68,6 +82,30 @@ export function CreateGroupButton() {
         </div>
       )}
 
+      {/* Active Room Lobby Badge (When Group Created) */}
+      {lastCreatedGroup && (
+        <div
+          data-testid="last-created-group-badge"
+          className="flex items-center justify-between w-full max-w-sm px-3.5 py-2.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/30 text-xs shadow-md animate-in fade-in duration-200"
+        >
+          <div className="min-w-0">
+            <span className="text-[10px] uppercase font-bold tracking-wider text-[#10B981] block">
+              Active Room Lobby
+            </span>
+            <span className="text-white font-semibold truncate block">
+              {lastCreatedGroup.name}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsCreateGroupModalOpen(true)}
+            className="text-[11px] font-semibold text-[#10B981] hover:underline cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981] rounded"
+          >
+            View Token
+          </button>
+        </div>
+      )}
+
       {/* Main Action Button */}
       <button
         type="button"
@@ -80,55 +118,33 @@ export function CreateGroupButton() {
         <ArrowRight className="w-5 h-5 text-white/80 group-hover:translate-x-1 transition-transform duration-200 shrink-0" />
       </button>
 
-      {/* Preview Mode Indicator */}
+      {/* Preview Mode / Status Indicator */}
       <div className="flex items-center justify-center gap-1.5 text-xs text-zinc-400 font-medium text-center flex-wrap">
         <span className="inline-block w-2 h-2 rounded-full bg-[#10B981] animate-pulse shrink-0" />
         <span>Preview Mode • Group creation activates in Milestone 2</span>
       </div>
 
-      {/* Milestone Preview Notice */}
-      {showPreviewNotice && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-2 w-full max-w-md p-3.5 sm:p-4 rounded-xl bg-[#161928] border border-[#272D45] text-left shadow-xl animate-in fade-in slide-in-from-top-2 duration-200"
-        >
-          <div className="flex items-start gap-3">
-            <Info className="w-5 h-5 text-[#FF5376] shrink-0 mt-0.5" />
-            <div className="text-sm">
-              <p className="font-semibold text-zinc-100">
-                Milestone 1 Foundation Verified
-              </p>
-              <p className="text-zinc-400 mt-1 text-xs leading-relaxed">
-                You are viewing the verified Milestone 1 foundation. The group
-                creation wizard, shareable invite links, and guest lobby are
-                scheduled for Milestone 2.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowPreviewNotice(false)}
-                className="mt-3 text-xs font-semibold text-[#FF5376] hover:text-[#ff7492] underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FF5376] rounded cursor-pointer"
-              >
-                Dismiss notice
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Guest Profile Onboarding & Edit Modal */}
       <ProfileSetupModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        isOpen={isProfileModalOpen}
+        onClose={() => setIsProfileModalOpen(false)}
+        onSuccess={handleProfileSuccess}
         initializeGuest={initializeGuest}
         updateProfile={updateProfile}
-        initialDisplayName={isEditing && profile ? profile.display_name : ""}
+        initialDisplayName={isEditingProfile && profile ? profile.display_name : ""}
         initialAvatarKey={
-          isEditing && profile && profile.avatar_key in AVATAR_METAS
+          isEditingProfile && profile && profile.avatar_key in AVATAR_METAS
             ? (profile.avatar_key as AvatarPreset)
             : "avatar_1"
         }
-        isEditing={isEditing}
+        isEditing={isEditingProfile}
+      />
+
+      {/* Secure Group Creation Modal */}
+      <CreateGroupModal
+        isOpen={isCreateGroupModalOpen}
+        onClose={() => setIsCreateGroupModalOpen(false)}
+        onSuccess={handleGroupSuccess}
       />
     </div>
   );

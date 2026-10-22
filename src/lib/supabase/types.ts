@@ -6,6 +6,37 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+export interface CreateGroupSecureResult {
+  group_id: string;
+  name: string;
+  invite_token: string;
+  role: 'creator';
+}
+
+export type PreviewGroupInviteResult =
+  | {
+      is_valid: true;
+      group_id: string;
+      group_name: string;
+      member_count: number;
+    }
+  | {
+      is_valid: false;
+      message: string;
+    };
+
+export interface JoinGroupViaInviteResult {
+  group_id: string;
+  group_name: string;
+  role: 'creator' | 'member';
+  already_member: boolean;
+}
+
+export interface RotateGroupInviteTokenResult {
+  group_id: string;
+  new_invite_token: string;
+}
+
 export type Database = {
   public: {
     Tables: {
@@ -151,19 +182,19 @@ export type Database = {
     Functions: {
       create_group_secure: {
         Args: { p_name: string };
-        Returns: Json;
+        Returns: CreateGroupSecureResult;
       };
       preview_group_invite: {
         Args: { p_invite_token: string };
-        Returns: Json;
+        Returns: PreviewGroupInviteResult;
       };
       join_group_via_invite: {
         Args: { p_invite_token: string };
-        Returns: Json;
+        Returns: JoinGroupViaInviteResult;
       };
       rotate_group_invite_token: {
         Args: { p_group_id: string };
-        Returns: Json;
+        Returns: RotateGroupInviteTokenResult;
       };
       is_group_member: {
         Args: { p_group_id: string };
