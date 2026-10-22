@@ -85,3 +85,48 @@ export function validateInviteToken(rawToken: unknown): ValidationResult<string>
 
   return { isValid: true, value: clean };
 }
+
+/**
+ * Supported avatar presets for FriendLoop player profiles.
+ */
+export const AVATAR_PRESETS = [
+  'avatar_1',
+  'avatar_2',
+  'avatar_3',
+  'avatar_4',
+  'avatar_5',
+  'avatar_6',
+] as const;
+
+export type AvatarPreset = (typeof AVATAR_PRESETS)[number];
+
+const AVATAR_KEY_REGEX = /^[a-zA-Z0-9_-]{1,20}$/;
+
+/**
+ * Validates a player avatar key:
+ * - Must be a string matching ^[a-zA-Z0-9_-]{1,20}$
+ * - Must be one of the six supported AVATAR_PRESETS ('avatar_1' to 'avatar_6')
+ * - Rejects null, undefined, non-string values, empty strings, whitespace, unsupported presets, and malformed keys
+ * - Does not silently fall back to 'avatar_1'; returns an explicit ValidationResult error
+ */
+export function validateAvatarKey(rawKey: unknown): ValidationResult<string> {
+  if (typeof rawKey !== 'string') {
+    return { isValid: false, error: 'Avatar key must be text.' };
+  }
+
+  const trimmed = rawKey.trim();
+  if (trimmed.length === 0) {
+    return { isValid: false, error: 'Avatar key cannot be empty.' };
+  }
+
+  // Must match format strictly without leading/trailing whitespace
+  if (rawKey !== trimmed || !AVATAR_KEY_REGEX.test(rawKey)) {
+    return { isValid: false, error: 'Avatar key format is invalid.' };
+  }
+
+  if (!(AVATAR_PRESETS as readonly string[]).includes(rawKey)) {
+    return { isValid: false, error: 'Avatar key must be one of the supported presets.' };
+  }
+
+  return { isValid: true, value: rawKey };
+}

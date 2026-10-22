@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import type { Database } from '@/lib/supabase/types';
 
 describe('Supabase Schema & Security Invariant Static Analysis', () => {
   const migrationPath = path.resolve(
@@ -8,9 +9,11 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
     '../supabase/migrations/20261022000000_init_friendloop_schema.sql'
   );
   const seedPath = path.resolve(__dirname, '../supabase/seed.sql');
+  const typesPath = path.resolve(__dirname, '../src/lib/supabase/types.ts');
 
   const migrationSql = fs.readFileSync(migrationPath, 'utf8');
   const seedSql = fs.readFileSync(seedPath, 'utf8');
+  const typesContent = fs.readFileSync(typesPath, 'utf8');
 
   describe('1. Non-Recursive RLS Architecture', () => {
     it('uses is_group_member helper in group_members_select_policy rather than recursive self-query', () => {
@@ -45,6 +48,49 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       expect(migrationSql).not.toMatch(/CREATE OR REPLACE FUNCTION public\.is_group_member\([^)]*,/i);
       expect(migrationSql).not.toMatch(/CREATE OR REPLACE FUNCTION public\.share_common_group\([^)]*,/i);
       expect(migrationSql).not.toMatch(/CREATE OR REPLACE FUNCTION public\.is_group_creator\([^)]*,/i);
+    });
+
+    it('aligns TypeScript RPC argument definitions in types.ts with the database schema and removes obsolete properties', () => {
+      // Compile-time exact type checks (fails compilation if extra or missing properties exist)
+      type AssertExact<T, Expected> = [T] extends [Expected] ? ([Expected] extends [T] ? true : false) : false;
+
+      type _AssertShare = AssertExact<
+        Database['public']['Functions']['share_common_group']['Args'],
+        { p_other_user_id: string }
+      >;
+      const _assertShareTest: _AssertShare = true;
+      expect(_assertShareTest).toBe(true);
+
+      type _AssertMember = AssertExact<
+        Database['public']['Functions']['is_group_member']['Args'],
+        { p_group_id: string }
+      >;
+      const _assertMemberTest: _AssertMember = true;
+      expect(_assertMemberTest).toBe(true);
+
+      type _AssertCreator = AssertExact<
+        Database['public']['Functions']['is_group_creator']['Args'],
+        { p_group_id: string }
+      >;
+      const _assertCreatorTest: _AssertCreator = true;
+      expect(_assertCreatorTest).toBe(true);
+
+      // Runtime file content checks
+      expect(typesContent).toMatch(
+        /share_common_group:\s*\{\s*Args:\s*\{\s*p_other_user_id:\s*string\s*\};/
+      );
+      expect(typesContent).toMatch(
+        /is_group_member:\s*\{\s*Args:\s*\{\s*p_group_id:\s*string\s*\};/
+      );
+      expect(typesContent).toMatch(
+        /is_group_creator:\s*\{\s*Args:\s*\{\s*p_group_id:\s*string\s*\};/
+      );
+
+      // Ensure obsolete properties are completely removed
+      expect(typesContent).not.toMatch(/p_user_a/);
+      expect(typesContent).not.toMatch(/p_user_b/);
+      expect(typesContent).not.toMatch(/is_group_member:\s*\{\s*Args:\s*\{[^}]*p_user_id/);
+      expect(typesContent).not.toMatch(/is_group_creator:\s*\{\s*Args:\s*\{[^}]*p_user_id/);
     });
 
     it('enforces creator membership protection in group_members_delete_policy so creator cannot delete own row', () => {
