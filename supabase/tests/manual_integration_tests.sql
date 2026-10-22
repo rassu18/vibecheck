@@ -27,31 +27,35 @@
 -- 1. Ensure test fixture IDs do not already exist from a previous interrupted run.
 --    We clean before insert rather than using ON CONFLICT DO NOTHING, to ensure
 --    we never silently reuse stale or mismatched fixtures.
+--    OWNERSHIP SAFETY: Filtering by the 'friendloop_manual_test_fixture' tag ensures
+--    we only delete fixtures previously created by this test, never unrelated question rows.
 DELETE FROM public.question_library
 WHERE id IN (
     '00000000-0000-0000-0000-000000000001',
     '00000000-0000-0000-0000-000000000002',
     '00000000-0000-0000-0000-000000000003'
-);
+)
+AND 'friendloop_manual_test_fixture' = ANY(tags);
 
--- 2. Insert fresh test fixtures covering approved/active, pending_review, and inactive states:
+-- 2. Insert fresh test fixtures covering approved/active, pending_review, and inactive states.
+--    Tagged with 'friendloop_manual_test_fixture' ownership marker for safe, targeted cleanup:
 INSERT INTO public.question_library (
-    id, prompt, category, tone, language, locale, review_status, is_active
+    id, prompt, category, tone, language, locale, tags, review_status, is_active
 ) VALUES 
 (
     '00000000-0000-0000-0000-000000000001',
     'Who is most likely to win this approved and active integration test question?',
-    'everyday', 'playful', 'en', 'en-US', 'approved', true
+    'everyday', 'playful', 'en', 'en-US', ARRAY['friendloop_manual_test_fixture'], 'approved', true
 ),
 (
     '00000000-0000-0000-0000-000000000002',
     'Who is most likely to see this pending review question if RLS is broken?',
-    'everyday', 'playful', 'en', 'en-US', 'pending_review', true
+    'everyday', 'playful', 'en', 'en-US', ARRAY['friendloop_manual_test_fixture'], 'pending_review', true
 ),
 (
     '00000000-0000-0000-0000-000000000003',
     'Who is most likely to see this inactive question if RLS is broken?',
-    'everyday', 'playful', 'en', 'en-US', 'approved', false
+    'everyday', 'playful', 'en', 'en-US', ARRAY['friendloop_manual_test_fixture'], 'approved', false
 );
 
 -- IMPORTANT: Stop here. Leave Phase 1A fixtures in place and proceed to Phase 1B.
@@ -64,15 +68,16 @@ INSERT INTO public.question_library (
 -- SECURITY RULE: NEVER use a service-role admin client here. This query must execute
 -- under a standard authenticated user session so that Row-Level Security is actively enforced.
 /*
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
-export async function verifyQuestionLibraryRls(authenticatedUserClient: SupabaseClient): Promise<void> {
-  const targetFixtureIds = [
+export async function verifyQuestionLibraryRls(
+  authenticatedUserClient: SupabaseClient,
+  targetFixtureIds: string[] = [
     '00000000-0000-0000-0000-000000000001', // Approved & active (must be visible)
     '00000000-0000-0000-0000-000000000002', // Pending review (must be filtered out)
     '00000000-0000-0000-0000-000000000003', // Inactive (must be filtered out)
-  ];
-
+  ]
+): Promise<void> {
   const { data, error } = await authenticatedUserClient
     .from('question_library')
     .select('id, prompt, review_status, is_active')
@@ -97,22 +102,22 @@ export async function verifyQuestionLibraryRls(authenticatedUserClient: Supabase
 
   // 3. Assert the visible row has fixture ID 00000000-0000-0000-0000-000000000001
   const visibleRow = data[0];
-  if (visibleRow.id !== '00000000-0000-0000-0000-000000000001') {
+  if (visibleRow.id !== targetFixtureIds[0]) {
     throw new Error(
-      `[Phase 1B RLS Failure] Expected visible row ID 00000000-0000-0000-0000-000000000001, got ${visibleRow.id}`
+      `[Phase 1B RLS Failure] Expected visible row ID ${targetFixtureIds[0]}, got ${visibleRow.id}`
     );
   }
 
   // 4. Explicitly assert that fixture IDs ending in 0002 and 0003 are absent
   const returnedIdSet = new Set(data.map((r: { id: string }) => r.id));
-  if (returnedIdSet.has('00000000-0000-0000-0000-000000000002')) {
+  if (returnedIdSet.has(targetFixtureIds[1])) {
     throw new Error(
-      '[Phase 1B RLS Failure] Fixture 00000000-0000-0000-0000-000000000002 (pending_review) was returned under RLS!'
+      `[Phase 1B RLS Failure] Fixture ${targetFixtureIds[1]} (pending_review) was returned under RLS!`
     );
   }
-  if (returnedIdSet.has('00000000-0000-0000-0000-000000000003')) {
+  if (returnedIdSet.has(targetFixtureIds[2])) {
     throw new Error(
-      '[Phase 1B RLS Failure] Fixture 00000000-0000-0000-0000-000000000003 (inactive) was returned under RLS!'
+      `[Phase 1B RLS Failure] Fixture ${targetFixtureIds[2]} (inactive) was returned under RLS!`
     );
   }
 
@@ -127,12 +132,15 @@ export async function verifyQuestionLibraryRls(authenticatedUserClient: Supabase
 -- have completed.
 -- IMPORTANT: Phase 1C must be executed even if Phase 1B assertions fail or throw,
 -- so that temporary test fixtures do not linger in the database.
+-- OWNERSHIP SAFETY: Filtering by the 'friendloop_manual_test_fixture' tag guarantees
+-- that only fixtures created by this test are removed, never unrelated question rows.
 DELETE FROM public.question_library
 WHERE id IN (
     '00000000-0000-0000-0000-000000000001',
     '00000000-0000-0000-0000-000000000002',
     '00000000-0000-0000-0000-000000000003'
-);
+)
+AND 'friendloop_manual_test_fixture' = ANY(tags);
 
 
 -- ============================================================================
@@ -274,13 +282,17 @@ export async function verifyAuthTriggerSanitizationLive(
 
     console.log('✓ Phase 2A passed: auth trigger sanitized metadata and provisioned profile under authenticated session.');
   } finally {
-    // Step 2A.5: Reliable cleanup in finally block, reporting errors if cleanup fails
+    // Step 2A.5: Reliable cleanup in finally block, reporting errors if cleanup fails.
+    // SAFETY: If deletion fails, do NOT attempt manual recovery by executing raw SQL DELETE against auth.users.
+    // An administrator must remove the user through the supported Supabase Dashboard Auth interface
+    // (Authentication -> Users -> Delete user) or an explicitly reviewed Admin Auth API recovery procedure.
     if (createdUserId) {
       const { error: cleanupError } = await adminClient.auth.admin.deleteUser(createdUserId);
       if (cleanupError) {
         console.error(
-          `[CRITICAL Phase 2A Cleanup Failure] Failed to delete test auth user ${createdUserId}: ${cleanupError.message}. ` +
-          `Manual cleanup required: DELETE FROM auth.users WHERE id = '${createdUserId}';`
+          `[CRITICAL Phase 2A Cleanup Failure] Failed to delete test auth user ${createdUserId} via Admin Auth API: ${cleanupError.message}. ` +
+          `An administrator must remove this user through the supported Supabase Dashboard Auth interface or Admin Auth API. ` +
+          `Do not bypass the Auth service by deleting directly from auth.users via raw SQL.`
         );
       } else {
         console.log(`✓ Phase 2A cleanup: test user ${createdUserId} deleted successfully.`);

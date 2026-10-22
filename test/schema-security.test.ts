@@ -318,17 +318,26 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       const phase1aBlock = manualSql.slice(indexSetup, indexClient);
       expect(phase1aBlock).not.toContain('ON CONFLICT (id) DO NOTHING');
 
+      // Assert that Phase 1A and Phase 1C protect against deleting unrelated rows by checking the ownership marker tag
+      expect(phase1aBlock).toContain("'friendloop_manual_test_fixture' = ANY(tags)");
+      expect(phase1aBlock).toContain("ARRAY['friendloop_manual_test_fixture']");
+      const phase1cBlock = manualSql.slice(indexCleanup);
+      expect(phase1cBlock).toContain("'friendloop_manual_test_fixture' = ANY(tags)");
+
       // Assert Phase 1B contains actual executable code and assertions (not just descriptive comments)
       const phase1bBlock = manualSql.slice(indexClient, indexCleanup);
       expect(phase1bBlock).toMatch(/export async function verifyQuestionLibraryRls/);
+      expect(phase1bBlock).toMatch(/import\s+type\s*\{\s*SupabaseClient\s*\}\s*from\s*'@supabase\/supabase-js'/);
+      // createClient is unused in Phase 1B and must not be imported
+      expect(phase1bBlock).not.toMatch(/import\s*\{[^}]*createClient[^}]*\}\s*from\s*'@supabase\/supabase-js'/);
       expect(phase1bBlock).toMatch(/authenticatedUserClient\s*\.from\('question_library'\)/);
       // Service role client must never be used for client RLS query
       expect(phase1bBlock).not.toMatch(/adminClient\s*\.from\('question_library'\)/);
       expect(phase1bBlock).toMatch(/if\s*\(error\)\s*\{\s*throw new Error/);
       expect(phase1bBlock).toMatch(/if\s*\(data\.length\s*!==\s*1\)\s*\{\s*throw new Error/);
-      expect(phase1bBlock).toMatch(/if\s*\(visibleRow\.id\s*!==\s*'00000000-0000-0000-0000-000000000001'\)/);
-      expect(phase1bBlock).toMatch(/returnedIdSet\.has\('00000000-0000-0000-0000-000000000002'\)/);
-      expect(phase1bBlock).toMatch(/returnedIdSet\.has\('00000000-0000-0000-0000-000000000003'\)/);
+      expect(phase1bBlock).toMatch(/if\s*\(visibleRow\.id\s*!==\s*targetFixtureIds\[0\]\)/);
+      expect(phase1bBlock).toMatch(/returnedIdSet\.has\(targetFixtureIds\[1\]\)/);
+      expect(phase1bBlock).toMatch(/returnedIdSet\.has\(targetFixtureIds\[2\]\)/);
 
       // Assert explicit cleanup instructions even on failure
       expect(manualSql).toMatch(/Phase 1C must be executed even if Phase 1B assertions fail or throw/i);
@@ -339,31 +348,41 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       expect(manualSql).toContain('Phase 2A: Staging Auth Integration Test (RECOMMENDED for Staging Projects)');
       expect(manualSql).toContain('Phase 2B: Direct SQL Simulation (ISOLATED LOCAL DOCKER / CLI SANDBOX ONLY)');
 
+      const indexPhase2A = manualSql.indexOf('Phase 2A: Staging Auth Integration Test');
+      const indexPhase2B = manualSql.indexOf('Phase 2B: Direct SQL Simulation');
+      expect(indexPhase2A).toBeGreaterThanOrEqual(0);
+      expect(indexPhase2B).toBeGreaterThan(indexPhase2A);
+      const phase2aBlock = manualSql.slice(indexPhase2A, indexPhase2B);
+
       // Does not rely on database-name checks as false safety proofs
       expect(manualSql).not.toContain("current_database() LIKE '%test%'");
       expect(manualSql).not.toContain("current_database() LIKE '%local%'");
       expect(manualSql).toMatch(/v_enable_local_sandbox_insert CONSTANT BOOLEAN := false;/);
 
       // Assert executable TypeScript code structure in Phase 2A
-      expect(manualSql).toMatch(/export async function verifyAuthTriggerSanitizationLive/);
+      expect(phase2aBlock).toMatch(/export async function verifyAuthTriggerSanitizationLive/);
       // Checks creation error and missing user ID
-      expect(manualSql).toMatch(/if\s*\(createError\)\s*\{\s*throw new Error/);
-      expect(manualSql).toMatch(/if\s*\(!createData\?\.user\?\.id\)\s*\{\s*throw new Error/);
+      expect(phase2aBlock).toMatch(/if\s*\(createError\)\s*\{\s*throw new Error/);
+      expect(phase2aBlock).toMatch(/if\s*\(!createData\?\.user\?\.id\)\s*\{\s*throw new Error/);
       // Handles email confirmation requirement robustly
-      expect(manualSql).toMatch(/email_confirm:\s*true/);
+      expect(phase2aBlock).toMatch(/email_confirm:\s*true/);
       // Checks session establishment
-      expect(manualSql).toMatch(/if\s*\(sessionError\)\s*\{\s*throw new Error/);
-      expect(manualSql).toMatch(/if\s*\(!sessionData\?\.session\?\.access_token\)/);
+      expect(phase2aBlock).toMatch(/if\s*\(sessionError\)\s*\{\s*throw new Error/);
+      expect(phase2aBlock).toMatch(/if\s*\(!sessionData\?\.session\?\.access_token\)/);
       // Client query executes using regular userClient under RLS, not adminClient
-      expect(manualSql).toMatch(/userClient\s*\.from\('profiles'\)/);
-      expect(manualSql).not.toMatch(/adminClient\s*\.from\('profiles'\)/);
+      expect(phase2aBlock).toMatch(/userClient\s*\.from\('profiles'\)/);
+      expect(phase2aBlock).not.toMatch(/adminClient\s*\.from\('profiles'\)/);
       // Assertions on profile creation and sanitization
-      expect(manualSql).toMatch(/profile\.display_name\s*!==\s*expectedName/);
-      expect(manualSql).toMatch(/profile\.avatar_key\s*!==\s*'avatar_1'/);
+      expect(phase2aBlock).toMatch(/profile\.display_name\s*!==\s*expectedName/);
+      expect(phase2aBlock).toMatch(/profile\.avatar_key\s*!==\s*'avatar_1'/);
       // Finally block cleans up and reports errors
-      expect(manualSql).toMatch(/try\s*\{[\s\S]*?\}\s*finally\s*\{/);
-      expect(manualSql).toMatch(/adminClient\.auth\.admin\.deleteUser/);
-      expect(manualSql).toMatch(/console\.error\(/);
+      expect(phase2aBlock).toMatch(/try\s*\{[\s\S]*?\}\s*finally\s*\{/);
+      expect(phase2aBlock).toMatch(/adminClient\.auth\.admin\.deleteUser/);
+      expect(phase2aBlock).toMatch(/console\.error\(/);
+      // Phase 2A must NOT recommend raw SQL DELETE FROM auth.users as recovery
+      expect(phase2aBlock).not.toMatch(/DELETE FROM auth\.users WHERE id =/i);
+      expect(phase2aBlock).toMatch(/An administrator must remove this user through the supported Supabase Dashboard Auth interface/i);
+      expect(phase2aBlock).toMatch(/Do not bypass the Auth service by deleting directly from auth\.users/i);
       // Security rule: no service role in browser
       expect(manualSql).toMatch(/NEVER expose service-role credentials to browser code/i);
       expect(manualSql).toMatch(/NEVER run against production databases or use production user accounts or data/i);
