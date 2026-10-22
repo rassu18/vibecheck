@@ -66,7 +66,7 @@ Designed for a lean team, low operational complexity, and strict \$0 initial bud
 1. **`users`**: Represents players. Guests receive an anonymous UUID and display name. Can be linked to an email/OAuth credential in the future without losing history.
 2. **`groups`**: The persistent party room. Identified by an unguessable nanoid `invite_code` (e.g., `loop-7k9x2m`).
 3. **`group_members`**: Join table mapping users to groups with roles (`creator` vs. `member`).
-4. **`challenges`**: Individual game rounds within a group (e.g., `game_type: 'most_likely_to'`). Lifecycles: `draft` $\rightarrow$ `active` $\rightarrow$ `revealed` $\rightarrow$ `completed`.
+4. **`challenges`**: Individual game rounds within a group (e.g., `game_type: 'most_likely_to'`). Lifecycles: `draft` $\rightarrow$ `active` $\rightarrow$ `revealed` $\rightarrow$ `completed`. Stores category, tone, and review status metadata.
 5. **`submissions`**: Player votes/answers. Enforces a `UNIQUE(challenge_id, user_id)` constraint to mathematically prevent double-voting.
 6. **`scores`**: Point entries awarded per round, rolled up into group leaderboards.
 
@@ -75,7 +75,7 @@ Designed for a lean team, low operational complexity, and strict \$0 initial bud
 ## 4. Game Rules & Privacy Requirements
 
 ### Game 1: "Most Likely To" (Inaugural MVP Game)
-- **Prompt:** A playful dilemma or superlative (e.g., *"Who is most likely to survive a zombie apocalypse through sheer luck?"*).
+- **Prompt:** A playful dilemma or superlative (e.g., *"Who is most likely to order takeout while food is actively cooking in the oven?"*).
 - **Submission:** Each player in the group secretly casts their vote for one member of the group.
 - **Asynchronous Phase:** Players can submit whenever they receive the ping/notification; the lobby shows who has voted without leaking votes.
 - **Reveal Phase:** When everyone has voted (or creator clicks "Reveal"), results unfold card-by-card with dynamic animations and sound cues.
@@ -89,7 +89,36 @@ Designed for a lean team, low operational complexity, and strict \$0 initial bud
 
 ---
 
-## 5. Visual Direction: "Warm Kinetic Arcade"
+## 5. Mandatory Content Safety and Respect Requirements
+
+FriendLoop must be a fun, inclusive social game that respects personal boundaries. These requirements apply to all curated questions, game prompts, translations, recommendations, future user-generated content, and shareable recaps.
+
+### Prohibited content
+- No religious topics, religious beliefs, religious identity, or religious comparisons.
+- No political topics, political affiliation, political persuasion, or political comparisons.
+- No insults, humiliation, bullying, harassment, hate speech, or discriminatory stereotypes.
+- No attacks or ranking of players based on appearance, body, intelligence, income, social status, disability, or other personal characteristics.
+- No prompts pressuring players to disclose secrets, intimate details, health information, trauma, family problems, relationship difficulties, or other sensitive personal information.
+- No content that targets a player or protected group for ridicule.
+
+### Permitted content
+- Lighthearted everyday situations, hobbies, activities, entertainment, travel, food, sports, gaming, and other low-stakes interests.
+- Positive, playful competition and achievements.
+- Humour that does not depend on humiliating, stereotyping, or exposing someone.
+
+### Content governance
+1. Use a curated, reviewed question library for the MVP. Do not allow unrestricted custom prompts in the initial release.
+2. Store review status and relevant category, tone, locale, language, and age-suitability metadata with each question.
+3. Treat translations and locale adaptations as content that also requires review.
+4. Provide a way to report inappropriate content and a mechanism to disable or remove reported questions.
+5. Do not assume that a question is safe merely because it contains no prohibited keywords; assess its meaning, context, and likely impact.
+6. Keep these requirements in the product roadmap and as explicit acceptance criteria for future content-related milestones.
+
+> **Acceptance criterion:** No question may be published to the game library without passing the content review requirements above. If suitability is uncertain, exclude the question until it has been reviewed.
+
+---
+
+## 6. Visual Direction: "Warm Kinetic Arcade"
 
 FriendLoop avoids the sterile look of SaaS dashboards and the juvenile look of cartoon toys:
 
@@ -104,19 +133,19 @@ FriendLoop avoids the sterile look of SaaS dashboards and the juvenile look of c
 
 ---
 
-## 6. Milestone Implementation Plan
+## 7. Milestone Implementation Plan
 
 | Milestone | Scope & Deliverables | Acceptance Criteria |
 | :--- | :--- | :--- |
-| **M1: Foundation Only (Current)** | Repository setup, Next.js 16 + React 19 + TypeScript + Tailwind v4, Vitest test suite, ESLint, Roadmap documentation, and polished visual foundation landing page. | Build, test, and lint scripts pass with 0 errors. Landing page renders with accessible mobile layout and responsive design. |
+| **M1: Foundation Only (Completed)** | Repository setup, Next.js 16 + React 19 + TypeScript + Tailwind v4, Vitest test suite, ESLint, Roadmap documentation, and verified mobile-first landing page. | Build, test, and lint scripts pass with 0 errors. Landing page renders cleanly across 320px–1440px with zero horizontal overflow. |
 | **M2: Guest Auth & Group Invite** | Anonymous session management, group creation form, unique invite code generation (`/join/[code]`), and real-time member lobby. | Creator creates group; guest opens invite link on mobile, enters name, immediately appears in the room lobby. |
-| **M3: "Most Likely To" Engine** | Challenge prompt selector, secret voting screen, submission state tracking, and duplicate submission prevention. | Members cast secret votes. Database enforces uniqueness. Non-revealed votes remain invisible in network inspector. |
+| **M3: "Most Likely To" Engine** | Curated & reviewed question library, secret voting screen, submission state tracking, and duplicate submission prevention. | Members cast secret votes. Database enforces uniqueness. All questions strictly meet Mandatory Content Safety Requirements. |
 | **M4: Dramatic Reveal & Scoreboard** | Phase transition to `revealed`, animated card-by-card reveal sequence, point calculation, and group leaderboard. | Creator triggers reveal. Answers flip dramatically. Score tallies update in database and UI. |
-| **M5: Viral Share & Polish** | Dynamic shareable recap card (OpenGraph/HTML preview), clipboard copy, deep links, empty states, and accessibility review. | Players can share an attractive recap card to WhatsApp/iMessage with a one-tap join link for external friends. |
+| **M5: Viral Share & Polish** | Dynamic shareable recap card (OpenGraph/HTML preview), clipboard copy, deep links, empty states, and accessibility review. | Players can share an attractive, respectful recap card to WhatsApp/iMessage with a one-tap join link for external friends. |
 
 ---
 
-## 7. Budget Constraints & Free Tier Guardrails
+## 8. Budget Constraints & Free Tier Guardrails
 
 - **Hosting (Vercel Hobby):** Free tier includes unlimited deployments, 100GB bandwidth, and serverless compute well above MVP requirements.
 - **Database (Supabase Free Tier):**
@@ -127,7 +156,7 @@ FriendLoop avoids the sterile look of SaaS dashboards and the juvenile look of c
 
 ---
 
-## 8. Development Workflow
+## 9. Development Workflow
 
 - Run development server: `npm.cmd run dev`
 - Run automated tests: `npm.cmd test`
