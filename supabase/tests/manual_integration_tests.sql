@@ -60,29 +60,73 @@ INSERT INTO public.question_library (
 --------------------------------------------------------------------------------
 -- Phase 1B: Authenticated Client Query & Assertions (Execute via Client SDK)
 --------------------------------------------------------------------------------
--- Run this query from your client application or test script authenticated as a regular user:
+-- Complete, copyable TypeScript example using a regular authenticated Supabase client.
+-- SECURITY RULE: NEVER use a service-role admin client here. This query must execute
+-- under a standard authenticated user session so that Row-Level Security is actively enforced.
 /*
-  const { data, error } = await supabase
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+
+export async function verifyQuestionLibraryRls(authenticatedUserClient: SupabaseClient): Promise<void> {
+  const targetFixtureIds = [
+    '00000000-0000-0000-0000-000000000001', // Approved & active (must be visible)
+    '00000000-0000-0000-0000-000000000002', // Pending review (must be filtered out)
+    '00000000-0000-0000-0000-000000000003', // Inactive (must be filtered out)
+  ];
+
+  const { data, error } = await authenticatedUserClient
     .from('question_library')
     .select('id, prompt, review_status, is_active')
-    .in('id', [
-      '00000000-0000-0000-0000-000000000001',
-      '00000000-0000-0000-0000-000000000002',
-      '00000000-0000-0000-0000-000000000003'
-    ]);
+    .in('id', targetFixtureIds);
 
-  // Expected Assertions:
-  // 1. error must be null.
-  // 2. data.length must be EXACTLY 1 (only the approved and active question is visible).
-  // 3. data[0].id must equal '00000000-0000-0000-0000-000000000001'.
-  // 4. Fixture '...0002' (pending_review) must be ABSENT from the result set.
-  // 5. Fixture '...0003' (is_active = false) must be ABSENT from the result set.
+  // 1. Throw error if the query itself failed
+  if (error) {
+    throw new Error(`[Phase 1B Error] Query failed under authenticated role: ${error.message}`);
+  }
+
+  if (!data) {
+    throw new Error('[Phase 1B Error] Query returned null or undefined data.');
+  }
+
+  // 2. Assert exactly one row is returned
+  if (data.length !== 1) {
+    throw new Error(
+      `[Phase 1B RLS Failure] Expected exactly 1 visible question row under RLS, but got ${data.length}. ` +
+      `Returned IDs: ${JSON.stringify(data.map((r: { id: string }) => r.id))}`
+    );
+  }
+
+  // 3. Assert the visible row has fixture ID 00000000-0000-0000-0000-000000000001
+  const visibleRow = data[0];
+  if (visibleRow.id !== '00000000-0000-0000-0000-000000000001') {
+    throw new Error(
+      `[Phase 1B RLS Failure] Expected visible row ID 00000000-0000-0000-0000-000000000001, got ${visibleRow.id}`
+    );
+  }
+
+  // 4. Explicitly assert that fixture IDs ending in 0002 and 0003 are absent
+  const returnedIdSet = new Set(data.map((r: { id: string }) => r.id));
+  if (returnedIdSet.has('00000000-0000-0000-0000-000000000002')) {
+    throw new Error(
+      '[Phase 1B RLS Failure] Fixture 00000000-0000-0000-0000-000000000002 (pending_review) was returned under RLS!'
+    );
+  }
+  if (returnedIdSet.has('00000000-0000-0000-0000-000000000003')) {
+    throw new Error(
+      '[Phase 1B RLS Failure] Fixture 00000000-0000-0000-0000-000000000003 (inactive) was returned under RLS!'
+    );
+  }
+
+  console.log('✓ Phase 1B passed: exactly 1 approved/active fixture visible; pending and inactive fixtures were filtered out.');
+}
 */
 
 --------------------------------------------------------------------------------
 -- Phase 1C: Admin Fixture Cleanup (Execute in SQL Editor AFTER Phase 1B Completes)
 --------------------------------------------------------------------------------
--- Execute this cleanup block ONLY after the client assertions in Phase 1B have completed:
+-- Execute this cleanup block in the SQL Editor ONLY AFTER Phase 1B client assertions
+-- have completed.
+-- IMPORTANT: Phase 1C must be executed even if Phase 1B assertions fail or throw,
+-- so that temporary test fixtures do not linger in the database.
 DELETE FROM public.question_library
 WHERE id IN (
     '00000000-0000-0000-0000-000000000001',
@@ -99,60 +143,163 @@ WHERE id IN (
 -- (falling back to 'avatar_1'), and provisions the corresponding public.profiles row.
 
 --------------------------------------------------------------------------------
--- Phase 2A: Client Signup Flow (RECOMMENDED for Staging / Development Projects)
+-- Phase 2A: Staging Auth Integration Test (RECOMMENDED for Staging Projects)
 --------------------------------------------------------------------------------
--- In a dedicated staging project, execute signup through the Supabase Auth client SDK
--- or Admin Auth API. Do not use production accounts.
+-- In Supabase hosted/staging projects, the "Confirm email" setting is enabled by default.
+-- When enabled, regular `supabase.auth.signUp()` creates an unconfirmed user and returns
+-- `session === null`, so the client cannot query RLS-protected tables immediately.
+--
+-- Robust Staging Test Strategy:
+-- 1. Use the Admin Auth API (with service role key, server-side only) to create a disposable
+--    test user with `email_confirm: true`.
+-- 2. Authenticate a regular client (`userClient`) as that test user via `signInWithPassword`
+--    or token to establish a valid authenticated user session.
+-- 3. Query `public.profiles` using the regular authenticated `userClient` (NOT the admin client).
+-- 4. Verify profile creation and metadata sanitization.
+-- 5. Always clean up the test user in a `finally` block using `adminClient.auth.admin.deleteUser()`,
+--    and report any cleanup failures explicitly.
+--
+-- SECURITY WARNING:
+-- NEVER expose service-role credentials to browser code, public repositories, or client bundles!
+-- The admin client setup below is strictly for trusted server-side CI/test runners.
 /*
-  // Step 2A.1: Register a disposable test user with malformed/untrusted metadata
-  const testTimestamp = Date.now();
-  const testEmail = `staging_test_user_${testTimestamp}@example.test`;
+import { createClient } from '@supabase/supabase-js';
 
-  const { data: authData, error: authError } = await supabase.auth.signUp({
-    email: testEmail,
-    password: 'TemporaryTestPassword123!',
-    options: {
-      data: {
-        // Name containing tabs and newlines, plus overlong padding to test bounds
-        display_name: "Alice\t\nControlChars_WithExtraPaddingBeyondThirtyCharacters",
-        // Invalid avatar format (fails ^[a-zA-Z0-9_-]{1,20}$ regex)
-        avatar_key: "invalid<script>avatar_key!"
-      }
-    }
+export async function verifyAuthTriggerSanitizationLive(
+  supabaseUrl: string,
+  anonKey: string,
+  serviceRoleKey: string
+): Promise<void> {
+  // Admin client: strictly server-side, used solely for provisioning confirmed test user & cleanup
+  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  if (authError) throw authError;
-  const testUserId = authData.user.id;
+  // Regular client: used for all client-side authentication and queries under RLS
+  const userClient = createClient(supabaseUrl, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
 
-  // Step 2A.2: Query the provisioned public.profiles row
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('id, display_name, avatar_key, is_anonymous')
-    .eq('id', testUserId)
-    .single();
+  const timestamp = Date.now();
+  const testEmail = `staging_sanitization_test_${timestamp}@example.test`;
+  const testPassword = `TemporarySecret_${timestamp}!Aa1`;
 
-  if (profileError) throw profileError;
+  let createdUserId: string | null = null;
 
-  // Expected Assertions:
-  // 1. profile row was automatically created for testUserId.
-  // 2. Control characters (\t, \n) were stripped from display_name.
-  // 3. display_name length is at most 30 characters:
-  //    profile.display_name === "AliceControlChars_WithExtraPad" (truncated to 30 chars).
-  // 4. Invalid avatar_key fell back to default:
-  //    profile.avatar_key === "avatar_1".
+  try {
+    // Step 2A.1: Provision disposable test user with auto-confirmed email and malformed metadata
+    // Input displays: control characters (tabs, newlines), overlong string (50+ chars), and malicious avatar
+    const rawMaliciousName = "Alice\t\nControlChars_WithExtraPaddingBeyondThirtyCharacters";
+    const rawMaliciousAvatar = "invalid<script>alert(1)</script>_avatar!";
 
-  // Step 2A.3: Safe Cleanup via Supabase Admin Auth API
-  // Delete the test auth user (cascades automatically to public.profiles)
-  await supabaseAdmin.auth.admin.deleteUser(testUserId);
+    const { data: createData, error: createError } = await adminClient.auth.admin.createUser({
+      email: testEmail,
+      password: testPassword,
+      email_confirm: true, // Guarantees user is confirmed immediately regardless of project email settings
+      user_metadata: {
+        display_name: rawMaliciousName,
+        avatar_key: rawMaliciousAvatar,
+      },
+    });
+
+    if (createError) {
+      throw new Error(`[Phase 2A Error] Admin createUser failed: ${createError.message}`);
+    }
+
+    if (!createData?.user?.id) {
+      throw new Error('[Phase 2A Error] Admin createUser succeeded but returned no user ID.');
+    }
+
+    createdUserId = createData.user.id;
+
+    // Step 2A.2: Sign in with regular user client to establish a valid authenticated session
+    const { data: sessionData, error: sessionError } = await userClient.auth.signInWithPassword({
+      email: testEmail,
+      password: testPassword,
+    });
+
+    if (sessionError) {
+      throw new Error(`[Phase 2A Error] User signInWithPassword failed: ${sessionError.message}`);
+    }
+
+    if (!sessionData?.session?.access_token) {
+      throw new Error('[Phase 2A Error] Sign in succeeded but no valid authenticated session token was established.');
+    }
+
+    // Step 2A.3: Query the provisioned public.profiles row using the regular authenticated client
+    const { data: profile, error: profileError } = await userClient
+      .from('profiles')
+      .select('id, display_name, avatar_key, is_anonymous')
+      .eq('id', createdUserId)
+      .single();
+
+    if (profileError) {
+      throw new Error(`[Phase 2A Error] Failed to select profile row under authenticated session: ${profileError.message}`);
+    }
+
+    if (!profile) {
+      throw new Error('[Phase 2A Trigger Failure] Profile row was NOT created by on_auth_user_created trigger!');
+    }
+
+    // Step 2A.4: Verify sanitization assertions
+    // A. Verify ID matches
+    if (profile.id !== createdUserId) {
+      throw new Error(`[Phase 2A Assertion Failure] Profile ID mismatch: expected ${createdUserId}, got ${profile.id}`);
+    }
+
+    // B. Verify control characters (\t, \n) were stripped and string was truncated to 30 chars:
+    // "AliceControlChars_WithExtraPaddingBeyondThirtyCharacters" -> "AliceControlChars_WithExtraPad" (length 30)
+    const expectedName = "AliceControlChars_WithExtraPad";
+    if (profile.display_name !== expectedName) {
+      throw new Error(
+        `[Phase 2A Assertion Failure] display_name was not properly sanitized/truncated: ` +
+        `expected "${expectedName}" (len 30), got "${profile.display_name}" (len ${profile.display_name.length})`
+      );
+    }
+
+    if (profile.display_name.length > 30) {
+      throw new Error(`[Phase 2A Assertion Failure] display_name exceeds 30 characters: length ${profile.display_name.length}`);
+    }
+
+    if (/[\x00-\x1F\x7F]/.test(profile.display_name)) {
+      throw new Error('[Phase 2A Assertion Failure] display_name still contains unstripped control characters!');
+    }
+
+    // C. Verify invalid avatar_key fell back to 'avatar_1'
+    if (profile.avatar_key !== 'avatar_1') {
+      throw new Error(
+        `[Phase 2A Assertion Failure] avatar_key regex validation failed to fall back to 'avatar_1': got "${profile.avatar_key}"`
+      );
+    }
+
+    console.log('✓ Phase 2A passed: auth trigger sanitized metadata and provisioned profile under authenticated session.');
+  } finally {
+    // Step 2A.5: Reliable cleanup in finally block, reporting errors if cleanup fails
+    if (createdUserId) {
+      const { error: cleanupError } = await adminClient.auth.admin.deleteUser(createdUserId);
+      if (cleanupError) {
+        console.error(
+          `[CRITICAL Phase 2A Cleanup Failure] Failed to delete test auth user ${createdUserId}: ${cleanupError.message}. ` +
+          `Manual cleanup required: DELETE FROM auth.users WHERE id = '${createdUserId}';`
+        );
+      } else {
+        console.log(`✓ Phase 2A cleanup: test user ${createdUserId} deleted successfully.`);
+      }
+    }
+  }
+}
 */
 
 --------------------------------------------------------------------------------
--- Phase 2B: Direct SQL Simulation (LOCAL DOCKER / CLI SANDBOX ONLY)
+-- Phase 2B: Direct SQL Simulation (ISOLATED LOCAL DOCKER / CLI SANDBOX ONLY)
 --------------------------------------------------------------------------------
 -- Direct insertion into auth.users bypasses Supabase GoTrue auth service validation
 -- and is ONLY appropriate in isolated local sandboxes.
--- Note: A database name containing 'test' or 'local' does NOT prove that a database is safe.
--- This block requires an explicit manual opt-in flag (v_enable_local_sandbox_insert := true).
+--
+-- SAFETY WARNING:
+-- A database name, environment variable, or Boolean flag alone does NOT prove that a database
+-- is safe or unshared. Never run this script against staging or production environments!
+-- This block requires an explicit manual opt-in constant (v_enable_local_sandbox_insert := true).
 
 DO $$
 DECLARE
@@ -164,8 +311,9 @@ DECLARE
 BEGIN
     IF NOT v_enable_local_sandbox_insert THEN
         RAISE NOTICE 'ℹ [Phase 2B Skipped] Direct auth.users SQL insertion is disabled by default.';
-        RAISE NOTICE 'ℹ For staging projects, use the recommended Client Signup Flow in Phase 2A.';
-        RAISE NOTICE 'ℹ To run locally in a sandbox, edit v_enable_local_sandbox_insert := true.';
+        RAISE NOTICE 'ℹ A database name or flag does not prove environment safety.';
+        RAISE NOTICE 'ℹ For staging projects, use the recommended Client/Admin Signup Flow in Phase 2A.';
+        RAISE NOTICE 'ℹ To run locally in an isolated sandbox, edit v_enable_local_sandbox_insert := true.';
         RETURN;
     END IF;
 
