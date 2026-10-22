@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Sparkles, X, Check, Copy, AlertCircle, Loader2, Users } from "lucide-react";
+import Link from "next/link";
+import { Sparkles, X, Check, Copy, AlertCircle, Loader2, Users, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { validateGroupName } from "@/lib/validation/group";
 import type { CreateGroupSecureResult } from "@/lib/supabase/types";
@@ -355,13 +356,23 @@ function CreateGroupDialog({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all duration-200 shadow-md shadow-indigo-950/50 hover:shadow-indigo-800/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5376]"
-            >
-              Done
-            </button>
+            <div className="flex flex-col gap-2 pt-1">
+              <Link
+                href={`/room/${createdGroup.group_id}`}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all duration-200 shadow-md shadow-indigo-950/50 hover:shadow-indigo-800/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5376] flex items-center justify-center gap-2"
+              >
+                <span>Enter Room Lobby</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full py-2 text-xs font-semibold text-zinc-400 hover:text-white transition-colors cursor-pointer rounded-lg"
+              >
+                Done
+              </button>
+            </div>
           </div>
         )}
       </div>

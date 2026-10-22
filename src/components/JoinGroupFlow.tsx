@@ -466,19 +466,29 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
 
             <div className="pt-2 flex flex-col gap-2">
               <Link
-                href="/"
+                href={`/room/${joinResult.group_id}`}
                 className="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all duration-200 shadow-md shadow-indigo-950/50 hover:shadow-indigo-800/40 flex items-center justify-center gap-2"
               >
-                <span>Return to Home</span>
+                <span>Enter Room Lobby</span>
+                <ArrowRight className="w-4 h-4" />
               </Link>
 
-              <button
-                type="button"
-                onClick={handleResetPreview}
-                className="w-full py-2 text-xs font-semibold text-zinc-400 hover:text-zinc-200 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 rounded-lg cursor-pointer"
-              >
-                Join another group
-              </button>
+              <div className="flex items-center justify-between text-xs px-1 pt-1">
+                <Link
+                  href="/"
+                  className="text-zinc-400 hover:text-white transition-colors"
+                >
+                  Return to Home
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={handleResetPreview}
+                  className="text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                >
+                  Join another group
+                </button>
+              </div>
             </div>
           </div>
         )}

@@ -357,6 +357,10 @@ describe("CreateGroupButton & Group Creation Flow", () => {
         expect(screen.getByRole("heading", { name: /group created!/i })).toBeInTheDocument();
         expect(screen.getByTestId("created-group-name")).toHaveTextContent("Friday Night Gamers");
         expect(screen.getByText("Creator")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /enter room lobby/i })).toHaveAttribute(
+          "href",
+          `/room/${mockCreatedGroup.group_id}`
+        );
       });
     });
 

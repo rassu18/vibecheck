@@ -300,6 +300,10 @@ describe("Invite Preview & Secure Group Joining (JoinGroupFlow)", () => {
         expect(screen.getByRole("heading", { name: /you're in the room!/i })).toBeInTheDocument();
         expect(screen.getByTestId("joined-group-name")).toHaveTextContent("Board Game Titans");
         expect(screen.getByText("member")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /enter room lobby/i })).toHaveAttribute(
+          "href",
+          `/room/${mockJoinSuccess.group_id}`
+        );
       });
 
       // Guest onboarding was NOT called because user was already authenticated

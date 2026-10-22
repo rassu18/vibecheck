@@ -1,0 +1,468 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import {
+  Users,
+  Crown,
+  RefreshCw,
+  Copy,
+  Check,
+  AlertCircle,
+  RotateCw,
+  Sparkles,
+  ArrowLeft,
+  ShieldAlert,
+  Archive,
+  Loader2,
+} from "lucide-react";
+import { useProfile } from "@/lib/hooks/useProfile";
+import { useRoomLobby } from "@/lib/hooks/useRoomLobby";
+import {
+  ProfileSetupModal,
+  AVATAR_METAS,
+} from "@/components/ProfileSetupModal";
+import type { AvatarPreset } from "@/lib/validation/group";
+
+export interface RoomLobbyViewProps {
+  groupId: string;
+}
+
+export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
+  const { user, isLoading: isAuthLoading, initializeGuest, updateProfile } = useProfile();
+  const {
+    status,
+    group,
+    members,
+    isCreator,
+    isLoading,
+    isRefreshing,
+    error,
+    refreshLobby,
+    rotateToken,
+    isRotatingToken,
+    rotateError,
+  } = useRoomLobby(groupId, user, isAuthLoading);
+
+  const [copySuccess, setCopySuccess] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+
+  const handleCopyToken = async () => {
+    if (!group?.invite_token) return;
+
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+      setCopySuccess(false);
+      setCopyError("Clipboard copy is not supported in this browser. Please copy manually.");
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(group.invite_token);
+      setCopySuccess(true);
+      setCopyError(null);
+      setTimeout(() => setCopySuccess(false), 2500);
+    } catch {
+      setCopySuccess(false);
+      setCopyError("Failed to copy invite token. Please select and copy manually.");
+    }
+  };
+
+  const handleRotate = async () => {
+    const newToken = await rotateToken();
+    if (newToken) {
+      setCopySuccess(false);
+      setCopyError(null);
+    }
+  };
+
+  return (
+    <div className="w-full max-w-2xl mx-auto min-w-0">
+      {/* 1. State: Invalid UUID */}
+      {status === "invalid_uuid" && (
+        <div className="p-6 sm:p-8 rounded-2xl bg-[#141726] border border-[#272D45] text-left shadow-2xl arcade-glow">
+          <div className="flex items-start gap-3 mb-4">
+            <div className="w-10 h-10 rounded-xl bg-rose-950/50 border border-rose-800/60 flex items-center justify-center text-rose-400 shrink-0">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-white tracking-tight">Invalid Room Link</h2>
+              <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                The room identifier in the URL is not a valid room format. Please check the link and try again.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#1E2337] border border-[#2B3252] hover:bg-[#252C45] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Home</span>
+          </Link>
+        </div>
+      )}
+
+      {/* 2. State: Unauthenticated Visitor */}
+      {status === "unauthenticated" && (
+        <div className="p-6 sm:p-8 rounded-2xl bg-[#141726] border border-[#272D45] text-left shadow-2xl arcade-glow">
+          <div className="flex items-start gap-3 mb-4">
+            <div className="w-10 h-10 rounded-xl bg-[#6366F1]/15 border border-[#6366F1]/30 flex items-center justify-center text-[#6366F1] shrink-0">
+              <Users className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-white tracking-tight">Player Profile Required</h2>
+              <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                You must set up your nickname and avatar to view and join this room lobby.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsProfileModalOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all cursor-pointer shadow-md"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Set Up Player Profile</span>
+            </button>
+            <Link
+              href="/"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white bg-[#1E2337] border border-[#2B3252] transition-colors text-center"
+            >
+              <span>Back to Home</span>
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* 3. State: RLS Denied or Not a Member */}
+      {status === "not_a_member" && (
+        <div className="p-6 sm:p-8 rounded-2xl bg-[#141726] border border-[#272D45] text-left shadow-2xl arcade-glow">
+          <div className="flex items-start gap-3 mb-4">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-white tracking-tight">Private Game Room</h2>
+              <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                You are not currently a member of this room. If you have an invite code, enter it to join your friends in the lobby.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <Link
+              href="/join"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all cursor-pointer shadow-md text-center"
+            >
+              <span>Join with Invite Code</span>
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white bg-[#1E2337] border border-[#2B3252] transition-colors text-center"
+            >
+              <span>Back to Home</span>
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* 4. State: Inactive/Closed Room */}
+      {status === "inactive" && (
+        <div className="p-6 sm:p-8 rounded-2xl bg-[#141726] border border-[#272D45] text-left shadow-2xl arcade-glow">
+          <div className="flex items-start gap-3 mb-4">
+            <div className="w-10 h-10 rounded-xl bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-400 shrink-0">
+              <Archive className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-white tracking-tight">Room Closed</h2>
+              <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                This game room {group ? `("${group.name}")` : ""} is no longer active.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#1E2337] border border-[#2B3252] hover:bg-[#252C45] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Home</span>
+          </Link>
+        </div>
+      )}
+
+      {/* 5. State: Recoverable Error */}
+      {status === "error" && (
+        <div className="p-6 sm:p-8 rounded-2xl bg-[#141726] border border-[#272D45] text-left shadow-2xl arcade-glow">
+          <div className="flex items-start gap-3 mb-4">
+            <div className="w-10 h-10 rounded-xl bg-rose-950/50 border border-rose-800/60 flex items-center justify-center text-rose-400 shrink-0">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-white tracking-tight">Connection Issue</h2>
+              <p className="text-xs text-rose-300 mt-1 leading-relaxed">
+                {error || "Failed to load lobby details. Please check your connection."}
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => refreshLobby()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all cursor-pointer shadow-md"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white bg-[#1E2337] border border-[#2B3252] transition-colors"
+            >
+              <span>Back to Home</span>
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* 6. State: Loading Skeleton */}
+      {isLoading && (
+        <div className="p-6 sm:p-8 rounded-2xl bg-[#141726] border border-[#272D45] text-left shadow-2xl animate-pulse space-y-4">
+          <div className="flex items-center justify-between border-b border-[#23283E] pb-4">
+            <div className="h-6 w-48 bg-[#1E2337] rounded-lg" />
+            <div className="h-6 w-20 bg-[#1E2337] rounded-full" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-16 bg-[#0D0F17] rounded-xl border border-[#23283E]" />
+            ))}
+          </div>
+          <p className="text-center text-xs text-zinc-500 pt-2 flex items-center justify-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <span>Loading room lobby...</span>
+          </p>
+        </div>
+      )}
+
+      {/* 7. State: Successful Active Room Lobby */}
+      {status === "active" && group && (
+        <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-200">
+          {/* Lobby Main Card */}
+          <div className="p-5 sm:p-6 rounded-2xl bg-[#141726] border border-[#272D45] shadow-2xl text-left arcade-glow">
+            {/* Header: Room Title & Live Stats */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#23283E] pb-4 mb-5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
+                    <span>Active Lobby</span>
+                  </span>
+                  <span className="text-[11px] font-mono text-zinc-400">
+                    {members.length} {members.length === 1 ? "player" : "players"}
+                  </span>
+                </div>
+                <h1
+                  data-testid="room-name"
+                  className="text-xl sm:text-2xl font-black text-white tracking-tight truncate"
+                >
+                  {group.name}
+                </h1>
+              </div>
+
+              {/* Refresh Action */}
+              <button
+                type="button"
+                onClick={() => refreshLobby()}
+                disabled={isRefreshing}
+                className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-zinc-300 bg-[#1E2337] border border-[#2B3252] hover:text-white hover:bg-[#252C45] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5376] cursor-pointer disabled:opacity-50 shrink-0"
+                aria-label="Refresh lobby"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-[#FF5376]" : ""}`} />
+                <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
+              </button>
+            </div>
+
+            {/* Participant Roster */}
+            <div className="mb-6">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                  Players in Lobby
+                </span>
+                <span className="text-[11px] text-zinc-500 font-medium">
+                  {members.length} ready
+                </span>
+              </div>
+
+              <div
+                data-testid="participant-roster"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+              >
+                {members.map((member) => {
+                  const meta =
+                    AVATAR_METAS[member.avatar_key as AvatarPreset] ||
+                    AVATAR_METAS.avatar_1;
+
+                  return (
+                    <div
+                      key={member.id}
+                      data-testid={`member-card-${member.user_id}`}
+                      className={`flex items-center justify-between p-3 rounded-xl border transition-all ${
+                        member.is_current_user
+                          ? "bg-[#1B2033] border-indigo-500/40 shadow-sm shadow-indigo-950/30"
+                          : "bg-[#0D0F17] border-[#22283E]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-full bg-gradient-to-tr ${meta.gradient} flex items-center justify-center text-xs font-bold text-white shadow-inner shrink-0`}
+                          aria-hidden="true"
+                        >
+                          {meta.glyph}
+                        </div>
+                        <span className="text-sm font-semibold text-white truncate">
+                          {member.display_name}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {member.role === "creator" && (
+                          <span
+                            data-testid="creator-badge"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                          >
+                            <Crown className="w-3 h-3 text-amber-400" />
+                            <span>Host</span>
+                          </span>
+                        )}
+
+                        {member.is_current_user && (
+                          <span
+                            data-testid="you-badge"
+                            className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40"
+                          >
+                            You
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Invite Token Card (Member Sharing) */}
+            <div className="p-4 rounded-xl bg-[#0D0F17] border border-[#23283E] space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-zinc-200 block">
+                    Invite Your Friends
+                  </span>
+                  <span className="text-[11px] text-zinc-400">
+                    Share this 12-character token so others can join this room.
+                  </span>
+                </div>
+
+                {isCreator && (
+                  <button
+                    type="button"
+                    onClick={handleRotate}
+                    disabled={isRotatingToken}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-zinc-300 hover:text-white bg-[#1E2337] border border-[#2B3252] hover:bg-[#252C45] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FF5376] cursor-pointer disabled:opacity-50 shrink-0"
+                    title="Rotate invite token"
+                    aria-label="Rotate invite token"
+                  >
+                    <RotateCw className={`w-3 h-3 ${isRotatingToken ? "animate-spin text-amber-400" : ""}`} />
+                    <span>{isRotatingToken ? "Rotating..." : "Rotate"}</span>
+                  </button>
+                )}
+              </div>
+
+              {rotateError && (
+                <p role="alert" className="text-xs text-rose-400 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{rotateError}</span>
+                </p>
+              )}
+
+              <div className="flex items-center gap-2">
+                <div
+                  data-testid="lobby-invite-token"
+                  className="flex-1 px-3 py-2 rounded-lg bg-[#141726] border border-[#2B3252] font-mono text-sm sm:text-base text-zinc-100 tracking-wider select-all truncate"
+                >
+                  {group.invite_token}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCopyToken}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg font-semibold text-xs transition-all duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5376] ${
+                    copySuccess
+                      ? "bg-[#10B981] text-white shadow-md shadow-emerald-950/40"
+                      : "bg-[#1E2337] text-zinc-200 hover:text-white hover:bg-[#252C45] border border-[#2B3252]"
+                  }`}
+                  aria-label="Copy invite token"
+                >
+                  {copySuccess ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {copyError && (
+                <p role="alert" className="text-xs text-rose-400 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{copyError}</span>
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Milestone 4 Foundation Information Card */}
+          <div className="p-4 rounded-xl bg-[#111422] border border-[#1E2337] text-xs text-zinc-400 flex items-start gap-3">
+            <Sparkles className="w-4 h-4 text-[#FF5376] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold text-zinc-200">Lobby Ready</p>
+              <p className="leading-relaxed">
+                You are in the verified Milestone 4 game lobby. Dilemma cards, secret locked voting, and viral recaps will activate in upcoming milestones.
+              </p>
+            </div>
+          </div>
+
+          {/* Navigation Actions */}
+          <div className="flex items-center justify-between text-xs pt-1">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors py-1 px-2 rounded-lg hover:bg-[#1E2337]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Home</span>
+            </Link>
+
+            <Link
+              href="/join"
+              className="text-zinc-400 hover:text-white transition-colors py-1 px-2 rounded-lg hover:bg-[#1E2337]"
+            >
+              Join another group
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Guest Profile Onboarding Modal for Unauthenticated Access */}
+      <ProfileSetupModal
+        isOpen={isProfileModalOpen}
+        onClose={() => setIsProfileModalOpen(false)}
+        initializeGuest={initializeGuest}
+        updateProfile={updateProfile}
+      />
+    </div>
+  );
+}

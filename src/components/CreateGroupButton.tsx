@@ -97,13 +97,21 @@ export function CreateGroupButton() {
               {lastCreatedGroup.name}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsCreateGroupModalOpen(true)}
-            className="text-[11px] font-semibold text-[#10B981] hover:underline cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981] rounded"
-          >
-            View Token
-          </button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsCreateGroupModalOpen(true)}
+              className="text-[11px] font-semibold text-zinc-400 hover:text-white cursor-pointer"
+            >
+              Token
+            </button>
+            <Link
+              href={`/room/${lastCreatedGroup.group_id}`}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#10B981] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981] rounded"
+            >
+              <span>Enter Lobby →</span>
+            </Link>
+          </div>
         </div>
       )}
 
