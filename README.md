@@ -56,6 +56,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to view th
 
 ---
 
-## Architecture & Roadmap
+## Architecture, Roadmap & Setup
 
-For complete architectural specifications, entity relationship diagrams, privacy rules, and milestone plans, see [README_FriendLoop_Roadmap.md](./README_FriendLoop_Roadmap.md).
+- **Architecture & Roadmap:** See [README_FriendLoop_Roadmap.md](./README_FriendLoop_Roadmap.md) for entity diagrams, security requirements, and milestones.
+- **Supabase Setup & Database Migrations:** See [docs/SUPABASE_SETUP.md](./docs/SUPABASE_SETUP.md) for step-by-step instructions on setting up your free Supabase project, enabling Anonymous Auth, and applying migrations.
