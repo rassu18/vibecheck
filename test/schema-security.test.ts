@@ -257,10 +257,11 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
   });
 
   describe('5. Mandatory Content Safety Requirements', () => {
-    it('restricts question_library SELECT to approved and active questions', () => {
+    it('restricts question_library SELECT to approved and active questions and defines tags column', () => {
       expect(migrationSql).toMatch(
         /CREATE POLICY "question_library_select_approved"[\s\S]*?review_status = 'approved'[\s\S]*?AND is_active = true/
       );
+      expect(migrationSql).toMatch(/tags TEXT\[\] NOT NULL DEFAULT '\{\}'/);
     });
 
     it('contains reviewed, safe questions in seed data without prohibited content', () => {
@@ -308,6 +309,11 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       expect(indexClient).toBeGreaterThan(indexSetup);
       expect(indexCleanup).toBeGreaterThan(indexClient);
 
+      // Assert that fixed hardcoded UUIDs are completely eliminated to prevent collisions and concurrency races
+      expect(manualSql).not.toContain('00000000-0000-0000-0000-000000000001');
+      expect(manualSql).not.toContain('00000000-0000-0000-0000-000000000002');
+      expect(manualSql).not.toContain('00000000-0000-0000-0000-000000000003');
+
       // Assert that cleanup does NOT precede client assertions
       const insertIdx = manualSql.indexOf('INSERT INTO public.question_library');
       const cleanupIdx = manualSql.indexOf('DELETE FROM public.question_library', indexCleanup);
@@ -318,11 +324,16 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       const phase1aBlock = manualSql.slice(indexSetup, indexClient);
       expect(phase1aBlock).not.toContain('ON CONFLICT (id) DO NOTHING');
 
-      // Assert that Phase 1A and Phase 1C protect against deleting unrelated rows by checking the ownership marker tag
-      expect(phase1aBlock).toContain("'friendloop_manual_test_fixture' = ANY(tags)");
-      expect(phase1aBlock).toContain("ARRAY['friendloop_manual_test_fixture']");
+      // Assert Phase 1A generates unique UUIDs per run and uses dual safeguards for safe reruns
+      expect(phase1aBlock).toMatch(/gen_random_uuid\(\)/);
+      expect(phase1aBlock).toMatch(/DELETE FROM public\.question_library[\s\S]*?WHERE id IN[\s\S]*?ANY\(tags\)/);
+      expect(phase1aBlock).toContain("'friendloop_manual_test_fixture'");
+      expect(phase1aBlock).toMatch(/ARRAY\[v_marker_tag\]/);
+
+      // Assert Phase 1C enforces dual safeguards: specific run IDs AND ownership tag
       const phase1cBlock = manualSql.slice(indexCleanup);
-      expect(phase1cBlock).toContain("'friendloop_manual_test_fixture' = ANY(tags)");
+      expect(phase1cBlock).toMatch(/DELETE FROM public\.question_library[\s\S]*?WHERE id IN[\s\S]*?ANY\(tags\)/);
+      expect(phase1cBlock).toContain("'friendloop_manual_test_fixture'");
 
       // Assert Phase 1B contains actual executable code and assertions (not just descriptive comments)
       const phase1bBlock = manualSql.slice(indexClient, indexCleanup);
@@ -330,6 +341,9 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       expect(phase1bBlock).toMatch(/import\s+type\s*\{\s*SupabaseClient\s*\}\s*from\s*'@supabase\/supabase-js'/);
       // createClient is unused in Phase 1B and must not be imported
       expect(phase1bBlock).not.toMatch(/import\s*\{[^}]*createClient[^}]*\}\s*from\s*'@supabase\/supabase-js'/);
+      // targetFixtureIds is dynamically provided without hardcoded default UUIDs
+      expect(phase1bBlock).toMatch(/targetFixtureIds:\s*\[string,\s*string,\s*string\]\s*\|\s*string\[\]/);
+      expect(phase1bBlock).toMatch(/export function generateTestFixtureIds/);
       expect(phase1bBlock).toMatch(/authenticatedUserClient\s*\.from\('question_library'\)/);
       // Service role client must never be used for client RLS query
       expect(phase1bBlock).not.toMatch(/adminClient\s*\.from\('question_library'\)/);
@@ -342,6 +356,12 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       // Assert explicit cleanup instructions even on failure
       expect(manualSql).toMatch(/Phase 1C must be executed even if Phase 1B assertions fail or throw/i);
       expect(manualSql).toMatch(/Do NOT run this entire file in a single execution/i);
+
+      // Assert interrupted recovery procedure: inspect by tag & timestamp, delete only verified specific IDs
+      expect(manualSql).toContain('Interrupted Run Recovery Procedure');
+      expect(manualSql).toMatch(/DO NOT run broad,\s*unconstrained cleanup/i);
+      expect(manualSql).toMatch(/WHERE 'friendloop_manual_test_fixture' = ANY\(tags\)/);
+      expect(manualSql).toMatch(/DELETE FROM public\.question_library[\s\S]*?WHERE id IN \('<VERIFIED_ORPHANED_UUID_1>'[\s\S]*?ANY\(tags\)/);
     });
 
     it('configures staging auth trigger test with executable error handling, email confirmation, and finally cleanup', () => {

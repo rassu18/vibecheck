@@ -20,43 +20,86 @@
 -- Objective: Verify that an authenticated client querying via PostgREST / Supabase Client SDK
 -- can only read approved and active questions, while pending_review and inactive
 -- questions are filtered out by Row-Level Security.
+--
+-- FIXTURE LIFECYCLE & CONCURRENCY ARCHITECTURE:
+-- 1. Unique Per-Run UUIDs: Never use hardcoded or fixed UUIDs across test runs.
+--    Hardcoded IDs can collide with existing records or cause race conditions in concurrent runs.
+--    Each test run generates 3 unique UUIDs (for approved/active, pending_review, and inactive fixtures).
+-- 2. Dual Safeguards: Setup, client assertions, and cleanup all target the exact same 3 run UUIDs,
+--    while additionally requiring the ownership marker tag ('friendloop_manual_test_fixture' = ANY(tags)).
+--    This dual check ensures that neither an ID mismatch nor a tag query alone can accidentally
+--    delete or overwrite unrelated question rows.
+-- 3. Execution Sequence:
+--    Phase 1A: Setup (Admin SQL or script generates fixtures and returns the run IDs)
+--    Phase 1B: Client Assertions (Regular authenticated user client queries and validates RLS filtering)
+--    Phase 1C: Cleanup (Admin SQL or script removes the exact run fixtures using run IDs + tag)
 
 --------------------------------------------------------------------------------
 -- Phase 1A: Admin Fixture Setup (Execute in Supabase SQL Editor as Admin)
 --------------------------------------------------------------------------------
--- 1. Ensure test fixture IDs do not already exist from a previous interrupted run.
---    We clean before insert rather than using ON CONFLICT DO NOTHING, to ensure
---    we never silently reuse stale or mismatched fixtures.
---    OWNERSHIP SAFETY: Filtering by the 'friendloop_manual_test_fixture' tag ensures
---    we only delete fixtures previously created by this test, never unrelated question rows.
-DELETE FROM public.question_library
-WHERE id IN (
-    '00000000-0000-0000-0000-000000000001',
-    '00000000-0000-0000-0000-000000000002',
-    '00000000-0000-0000-0000-000000000003'
-)
-AND 'friendloop_manual_test_fixture' = ANY(tags);
+-- RUN FIXTURE ID GENERATION:
+-- Every test run must use 3 unique UUIDs. Never use fixed or hardcoded UUIDs.
+-- You can either:
+--   Option A: Let the DO block below automatically generate 3 fresh UUIDs using gen_random_uuid().
+--             The block outputs the generated UUIDs via RAISE NOTICE for use in Phase 1B and 1C.
+--   Option B: Pre-generate 3 UUIDs (e.g. using `crypto.randomUUID()` in Node.js) and supply them
+--             to the variables below or to an automated runner.
 
--- 2. Insert fresh test fixtures covering approved/active, pending_review, and inactive states.
---    Tagged with 'friendloop_manual_test_fixture' ownership marker for safe, targeted cleanup:
-INSERT INTO public.question_library (
-    id, prompt, category, tone, language, locale, tags, review_status, is_active
-) VALUES 
-(
-    '00000000-0000-0000-0000-000000000001',
-    'Who is most likely to win this approved and active integration test question?',
-    'everyday', 'playful', 'en', 'en-US', ARRAY['friendloop_manual_test_fixture'], 'approved', true
-),
-(
-    '00000000-0000-0000-0000-000000000002',
-    'Who is most likely to see this pending review question if RLS is broken?',
-    'everyday', 'playful', 'en', 'en-US', ARRAY['friendloop_manual_test_fixture'], 'pending_review', true
-),
-(
-    '00000000-0000-0000-0000-000000000003',
-    'Who is most likely to see this inactive question if RLS is broken?',
-    'everyday', 'playful', 'en', 'en-US', ARRAY['friendloop_manual_test_fixture'], 'approved', false
-);
+DO $$
+DECLARE
+    -- Unique IDs generated for this test run (or substitute pre-generated UUIDs):
+    v_run_fixture_approved_id UUID := gen_random_uuid();
+    v_run_fixture_pending_id  UUID := gen_random_uuid();
+    v_run_fixture_inactive_id UUID := gen_random_uuid();
+    v_marker_tag CONSTANT TEXT := 'friendloop_manual_test_fixture';
+BEGIN
+    -- 1. Idempotent pre-cleanup for this specific run:
+    -- If this test run is retried with the exact same IDs, clean up prior fixtures first.
+    -- DUAL SAFEGUARD: Only rows matching BOTH this run's IDs AND the ownership tag are removed.
+    -- Unrelated question rows are NEVER touched or overwritten.
+    DELETE FROM public.question_library
+    WHERE id IN (v_run_fixture_approved_id, v_run_fixture_pending_id, v_run_fixture_inactive_id)
+      AND v_marker_tag = ANY(tags);
+
+    -- 2. Insert fresh test fixtures for this test run:
+    -- Column types & constraints verified against public.question_library schema:
+    --   - id: UUID
+    --   - prompt: TEXT (length 10..300)
+    --   - game_type: 'most_likely_to' (default)
+    --   - category: 'everyday' (valid check constraint)
+    --   - tone: 'playful' (valid check constraint)
+    --   - language: 'en', locale: 'en-US'
+    --   - tags: TEXT[] NOT NULL DEFAULT '{}' -> ARRAY[v_marker_tag]
+    --   - review_status: 'approved' | 'pending_review'
+    --   - is_active: true | false
+    INSERT INTO public.question_library (
+        id, prompt, category, tone, language, locale, tags, review_status, is_active
+    ) VALUES 
+    (
+        v_run_fixture_approved_id,
+        'Who is most likely to win this approved and active integration test question?',
+        'everyday', 'playful', 'en', 'en-US', ARRAY[v_marker_tag], 'approved', true
+    ),
+    (
+        v_run_fixture_pending_id,
+        'Who is most likely to see this pending review question if RLS is broken?',
+        'everyday', 'playful', 'en', 'en-US', ARRAY[v_marker_tag], 'pending_review', true
+    ),
+    (
+        v_run_fixture_inactive_id,
+        'Who is most likely to see this inactive question if RLS is broken?',
+        'everyday', 'playful', 'en', 'en-US', ARRAY[v_marker_tag], 'approved', false
+    );
+
+    RAISE NOTICE '================================================================';
+    RAISE NOTICE 'Phase 1A Fixtures Created Successfully for this Run:';
+    RAISE NOTICE '  Approved & Active ID: %', v_run_fixture_approved_id;
+    RAISE NOTICE '  Pending Review ID:    %', v_run_fixture_pending_id;
+    RAISE NOTICE '  Inactive ID:          %', v_run_fixture_inactive_id;
+    RAISE NOTICE '  Ownership Tag:        %', v_marker_tag;
+    RAISE NOTICE 'Use these exact 3 IDs in Phase 1B (client query) and Phase 1C (cleanup).';
+    RAISE NOTICE '================================================================';
+END $$;
 
 -- IMPORTANT: Stop here. Leave Phase 1A fixtures in place and proceed to Phase 1B.
 -- DO NOT execute Phase 1C cleanup until Phase 1B client assertions have completed!
@@ -70,14 +113,20 @@ INSERT INTO public.question_library (
 /*
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+export function generateTestFixtureIds(): [string, string, string] {
+  return [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+}
+
 export async function verifyQuestionLibraryRls(
   authenticatedUserClient: SupabaseClient,
-  targetFixtureIds: string[] = [
-    '00000000-0000-0000-0000-000000000001', // Approved & active (must be visible)
-    '00000000-0000-0000-0000-000000000002', // Pending review (must be filtered out)
-    '00000000-0000-0000-0000-000000000003', // Inactive (must be filtered out)
-  ]
+  targetFixtureIds: [string, string, string] | string[]
 ): Promise<void> {
+  if (!targetFixtureIds || targetFixtureIds.length !== 3) {
+    throw new Error(
+      `[Phase 1B Error] targetFixtureIds must contain exactly 3 unique run fixture IDs (approved, pending, inactive).`
+    );
+  }
+
   const { data, error } = await authenticatedUserClient
     .from('question_library')
     .select('id, prompt, review_status, is_active')
@@ -100,7 +149,7 @@ export async function verifyQuestionLibraryRls(
     );
   }
 
-  // 3. Assert the visible row has fixture ID 00000000-0000-0000-0000-000000000001
+  // 3. Assert the visible row has fixture ID targetFixtureIds[0]
   const visibleRow = data[0];
   if (visibleRow.id !== targetFixtureIds[0]) {
     throw new Error(
@@ -108,7 +157,7 @@ export async function verifyQuestionLibraryRls(
     );
   }
 
-  // 4. Explicitly assert that fixture IDs ending in 0002 and 0003 are absent
+  // 4. Explicitly assert that fixture IDs targetFixtureIds[1] and targetFixtureIds[2] are absent
   const returnedIdSet = new Set(data.map((r: { id: string }) => r.id));
   if (returnedIdSet.has(targetFixtureIds[1])) {
     throw new Error(
@@ -132,15 +181,61 @@ export async function verifyQuestionLibraryRls(
 -- have completed.
 -- IMPORTANT: Phase 1C must be executed even if Phase 1B assertions fail or throw,
 -- so that temporary test fixtures do not linger in the database.
--- OWNERSHIP SAFETY: Filtering by the 'friendloop_manual_test_fixture' tag guarantees
--- that only fixtures created by this test are removed, never unrelated question rows.
-DELETE FROM public.question_library
-WHERE id IN (
-    '00000000-0000-0000-0000-000000000001',
-    '00000000-0000-0000-0000-000000000002',
-    '00000000-0000-0000-0000-000000000003'
-)
-AND 'friendloop_manual_test_fixture' = ANY(tags);
+--
+-- DUAL OWNERSHIP SAFEGUARD:
+-- 1. Explicit run fixture IDs: Must match the exact 3 UUIDs generated in Phase 1A.
+-- 2. Tag check: Must match 'friendloop_manual_test_fixture' = ANY(tags).
+-- BOTH conditions must be met. This ensures cleanup deletes ONLY the fixtures created
+-- for this specific run, without touching unrelated questions or concurrent test fixtures.
+
+DO $$
+DECLARE
+    -- Replace with the exact 3 UUIDs output by Phase 1A for this run:
+    v_run_fixture_approved_id UUID := '<REPLACE_WITH_RUN_APPROVED_ID>'::UUID;
+    v_run_fixture_pending_id  UUID := '<REPLACE_WITH_RUN_PENDING_ID>'::UUID;
+    v_run_fixture_inactive_id UUID := '<REPLACE_WITH_RUN_INACTIVE_ID>'::UUID;
+    v_marker_tag CONSTANT TEXT := 'friendloop_manual_test_fixture';
+BEGIN
+    DELETE FROM public.question_library
+    WHERE id IN (v_run_fixture_approved_id, v_run_fixture_pending_id, v_run_fixture_inactive_id)
+      AND v_marker_tag = ANY(tags);
+
+    RAISE NOTICE '✓ Phase 1C cleanup completed for run fixtures: %, %, %',
+        v_run_fixture_approved_id, v_run_fixture_pending_id, v_run_fixture_inactive_id;
+END $$;
+
+-- Or execute as a direct SQL query:
+-- DELETE FROM public.question_library
+-- WHERE id IN (
+--     '<REPLACE_WITH_RUN_APPROVED_ID>',
+--     '<REPLACE_WITH_RUN_PENDING_ID>',
+--     '<REPLACE_WITH_RUN_INACTIVE_ID>'
+-- )
+-- AND 'friendloop_manual_test_fixture' = ANY(tags);
+
+--------------------------------------------------------------------------------
+-- Interrupted Run Recovery Procedure (If Phase 1B or 1C Was Interrupted)
+--------------------------------------------------------------------------------
+-- If setup succeeded in Phase 1A, but the test process was abnormally interrupted
+-- (e.g., client crashed, network dropped, terminal closed) and the 3 run UUIDs were lost:
+--
+-- DO NOT run broad, unconstrained cleanup (e.g. DELETE FROM question_library WHERE ...).
+-- Unconstrained deletion risks deleting fixtures from other actively running tests.
+-- NEVER delete directly from auth.users via SQL.
+--
+-- Safe Recovery Steps:
+-- 1. Inspect orphaned test fixtures by querying the ownership tag and created timestamp:
+--    SELECT id, prompt, review_status, is_active, created_at, tags
+--    FROM public.question_library
+--    WHERE 'friendloop_manual_test_fixture' = ANY(tags)
+--    ORDER BY created_at DESC;
+--
+-- 2. Verify that the rows match the test prompt text and the interrupted run timestamp.
+--
+-- 3. Delete ONLY the verified specific UUIDs with the ownership tag check:
+--    DELETE FROM public.question_library
+--    WHERE id IN ('<VERIFIED_ORPHANED_UUID_1>', '<VERIFIED_ORPHANED_UUID_2>', ...)
+--      AND 'friendloop_manual_test_fixture' = ANY(tags);
 
 
 -- ============================================================================
