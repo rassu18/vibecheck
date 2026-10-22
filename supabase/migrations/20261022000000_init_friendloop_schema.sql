@@ -7,23 +7,41 @@
 CREATE SCHEMA IF NOT EXISTS extensions;
 
 DO $$
+DECLARE
+    v_ext_schema TEXT;
+    v_has_gen_random_bytes BOOLEAN := false;
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto'
-    ) THEN
+    SELECT n.nspname INTO v_ext_schema
+    FROM pg_extension e
+    JOIN pg_namespace n ON e.extnamespace = n.oid
+    WHERE e.extname = 'pgcrypto';
+
+    IF v_ext_schema IS NULL THEN
         CREATE EXTENSION "pgcrypto" WITH SCHEMA extensions;
-    ELSIF EXISTS (
-        SELECT 1 FROM pg_extension e
-        JOIN pg_namespace n ON e.extnamespace = n.oid
-        WHERE e.extname = 'pgcrypto' AND n.nspname != 'extensions'
-    ) THEN
+        v_ext_schema := 'extensions';
+    ELSIF v_ext_schema != 'extensions' THEN
         BEGIN
             ALTER EXTENSION "pgcrypto" SET SCHEMA extensions;
-        EXCEPTION WHEN OTHERS THEN
-            -- In managed environments with restricted extension relocation,
-            -- pgcrypto remains in its existing schema.
-            NULL;
+            v_ext_schema := 'extensions';
+        EXCEPTION WHEN insufficient_privilege THEN
+            RAISE NOTICE 'pgcrypto extension schema could not be relocated from % (insufficient privilege); retaining in %',
+                v_ext_schema, v_ext_schema;
         END;
+    END IF;
+
+    -- Verify gen_random_bytes(integer) is available in extensions or public
+    SELECT EXISTS (
+        SELECT 1
+        FROM pg_proc p
+        JOIN pg_namespace n ON p.pronamespace = n.oid
+        WHERE n.nspname IN ('extensions', 'public')
+          AND p.proname = 'gen_random_bytes'
+          AND pg_get_function_identity_arguments(p.oid) = 'integer'
+    ) INTO v_has_gen_random_bytes;
+
+    IF NOT v_has_gen_random_bytes THEN
+        RAISE EXCEPTION 'pgcrypto extension verification failed: gen_random_bytes(integer) not found in extensions or public schema'
+            USING HINT = 'Ensure pgcrypto extension is installed in schema extensions or public.';
     END IF;
 END $$;
 
@@ -190,11 +208,16 @@ BEGIN
         v_len := p_length;
     END IF;
 
-    -- Resolve gen_random_bytes from extensions or public robustly
+    -- Attempt resolution from extensions schema first, fallback to public with explicit diagnostic error
     BEGIN
         v_bytes := extensions.gen_random_bytes(v_len);
     EXCEPTION WHEN undefined_function THEN
-        v_bytes := public.gen_random_bytes(v_len);
+        BEGIN
+            v_bytes := public.gen_random_bytes(v_len);
+        EXCEPTION WHEN undefined_function THEN
+            RAISE EXCEPTION 'Cryptographic PRNG failure: gen_random_bytes() is not available in extensions or public schemas'
+                USING ERRCODE = '0A000';
+        END;
     END;
     FOR i IN 0..(v_len - 1) LOOP
         v_index := (get_byte(v_bytes, i) % v_chars_len) + 1;
@@ -222,7 +245,9 @@ AS $$
 $$;
 
 -- Non-recursive helper: checks if another user shares at least one mutual group with the current caller (auth.uid()).
--- Hardcodes auth.uid() to eliminate information leakage (cannot probe arbitrary user pairs).
+-- Used by profiles_select_policy to prevent recursive RLS queries on group_members.
+-- Note: An authenticated caller can test whether a target user shares a room with them (also detectable via SELECT on profiles),
+-- but cannot probe mutual membership between arbitrary third-party user pairs.
 CREATE OR REPLACE FUNCTION public.share_common_group(p_other_user_id UUID)
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -236,6 +261,8 @@ AS $$
         JOIN public.group_members gm2 ON gm1.group_id = gm2.group_id
         WHERE gm1.user_id = p_other_user_id
           AND gm2.user_id = auth.uid()
+          AND p_other_user_id IS NOT NULL
+          AND auth.uid() IS NOT NULL
     );
 $$;
 

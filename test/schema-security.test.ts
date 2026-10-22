@@ -273,4 +273,32 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       }
     });
   });
+
+  describe('6. Verification Script & Live Test Strategy Analysis', () => {
+    const verifySqlPath = path.resolve(__dirname, '../supabase/tests/verify_security_schema.sql');
+    const manualTestPath = path.resolve(__dirname, '../supabase/tests/manual_integration_tests.sql');
+
+    const verifySql = fs.readFileSync(verifySqlPath, 'utf8');
+    const manualSql = fs.readFileSync(manualTestPath, 'utf8');
+
+    it('asserts verify_security_schema.sql performs fail-safe catalog and policy checks without unsafe SET ROLE', () => {
+      expect(verifySql).not.toMatch(/SET LOCAL ROLE/);
+      expect(verifySql).toContain('[Check 1 Passed - Catalog]');
+      expect(verifySql).toContain('[Check 2 Passed - Catalog]');
+      expect(verifySql).toContain('[Check 3 Passed - Catalog]');
+      expect(verifySql).toContain('[Check 4 Passed - Catalog]');
+      expect(verifySql).toContain('[Check 5 Passed - Catalog]');
+      expect(verifySql).toContain('[Check 6 Passed - Live Execution]');
+      expect(verifySql).toContain('[Check 7 Passed - Catalog]');
+      expect(verifySql).toContain('[Check 8 Passed - Catalog & Expression Logic]');
+      expect(verifySql).toContain('[Check 9 Passed - Catalog]');
+    });
+
+    it('documents live integration tests for RLS client session and auth signup trigger in manual_integration_tests.sql', () => {
+      expect(manualSql).toContain('INTEGRATION TEST 1: Live Question Library RLS Enforcement');
+      expect(manualSql).toContain('INTEGRATION TEST 2: Live Auth Trigger Signup Metadata Sanitization');
+      expect(manualSql).toContain('DELETE FROM public.question_library');
+      expect(manualSql).toContain('DELETE FROM auth.users');
+    });
+  });
 });
