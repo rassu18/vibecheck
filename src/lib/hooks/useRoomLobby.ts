@@ -55,6 +55,9 @@ export interface UseRoomLobbyReturn {
   rotateToken: () => Promise<string | null>;
   isRotatingToken: boolean;
   rotateError: string | null;
+  leaveRoom: () => Promise<{ success: boolean; error?: string }>;
+  isLeaving: boolean;
+  leaveError: string | null;
 }
 
 /**
@@ -86,6 +89,8 @@ export function useRoomLobby(
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isRotatingToken, setIsRotatingToken] = useState(false);
   const [rotateError, setRotateError] = useState<string | null>(null);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
 
   // Clear stale data during render if groupId route param changes
   const [prevGroupId, setPrevGroupId] = useState(groupId);
@@ -96,6 +101,8 @@ export function useRoomLobby(
     setHasLoaded(false);
     setIsNotMember(false);
     setFetchError(null);
+    setIsLeaving(false);
+    setLeaveError(null);
   }
 
   const [realtimeState, setRealtimeState] = useState<{
@@ -289,6 +296,61 @@ export function useRoomLobby(
     }
   }, [groupId, user, supabase]);
 
+  const leaveRoom = useCallback(async (): Promise<{ success: boolean; error?: string }> => {
+    if (!user || !groupId) {
+      const err = 'You must be authenticated to leave a room.';
+      setLeaveError(err);
+      return { success: false, error: err };
+    }
+
+    if (currentGroupRef.current && currentGroupRef.current.creator_id === user.id) {
+      const err = 'The room creator cannot leave the room.';
+      setLeaveError(err);
+      return { success: false, error: err };
+    }
+
+    if (isLeaving) {
+      return { success: false, error: 'A leave request is already in progress.' };
+    }
+
+    setIsLeaving(true);
+    setLeaveError(null);
+
+    try {
+      // Narrowly scoped deletion: delete ONLY the current authenticated user's membership for this room
+      const { error: deleteErr } = await supabase
+        .from('group_members')
+        .delete()
+        .eq('group_id', groupId)
+        .eq('user_id', user.id);
+
+      if (deleteErr) {
+        throw new Error(deleteErr.message || 'Failed to leave the room.');
+      }
+
+      if (isMountedRef.current) {
+        setIsNotMember(true);
+        setGroup(null);
+        setMembers([]);
+      }
+
+      return { success: true };
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to leave the room. Please check your connection and try again.';
+      if (isMountedRef.current) {
+        setLeaveError(msg);
+      }
+      return { success: false, error: msg };
+    } finally {
+      if (isMountedRef.current) {
+        setIsLeaving(false);
+      }
+    }
+  }, [user, groupId, isLeaving, supabase]);
+
   const isCreator = Boolean(group && user && group.creator_id === user.id);
 
   // Derived status calculation
@@ -399,5 +461,8 @@ export function useRoomLobby(
     rotateToken,
     isRotatingToken,
     rotateError,
+    leaveRoom,
+    isLeaving,
+    leaveError,
   };
 }

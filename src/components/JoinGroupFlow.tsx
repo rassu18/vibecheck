@@ -179,7 +179,18 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
     }
   };
 
-  const handleResetPreview = () => {
+  const handleResetPreview = async () => {
+    if (joinResult && profile) {
+      try {
+        await supabase
+          .from("group_members")
+          .delete()
+          .eq("group_id", joinResult.group_id)
+          .eq("user_id", profile.id);
+      } catch {
+        // best effort cleanup
+      }
+    }
     setPreviewData(null);
     setJoinResult(null);
     setPreviewError(null);
@@ -476,6 +487,19 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
               <div className="flex items-center justify-between text-xs px-1 pt-1">
                 <Link
                   href="/"
+                  onClick={async () => {
+                    if (joinResult && profile) {
+                      try {
+                        await supabase
+                          .from("group_members")
+                          .delete()
+                          .eq("group_id", joinResult.group_id)
+                          .eq("user_id", profile.id);
+                      } catch {
+                        // best effort cleanup
+                      }
+                    }
+                  }}
                   className="text-zinc-400 hover:text-white transition-colors"
                 >
                   Return to Home

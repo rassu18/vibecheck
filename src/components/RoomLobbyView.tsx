@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Users,
   Crown,
@@ -15,6 +16,7 @@ import {
   ShieldAlert,
   Archive,
   Loader2,
+  LogOut,
 } from "lucide-react";
 import { useProfile } from "@/lib/hooks/useProfile";
 import { useRoomLobby } from "@/lib/hooks/useRoomLobby";
@@ -29,6 +31,7 @@ export interface RoomLobbyViewProps {
 }
 
 export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
+  const router = useRouter();
   const { user, isLoading: isAuthLoading, initializeGuest, updateProfile } = useProfile();
   const {
     status,
@@ -43,6 +46,9 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
     rotateToken,
     isRotatingToken,
     rotateError,
+    leaveRoom,
+    isLeaving,
+    leaveError,
   } = useRoomLobby(groupId, user, isAuthLoading);
 
   const [copySuccess, setCopySuccess] = useState(false);
@@ -85,6 +91,20 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
       setCopySuccess(false);
       setCopyError(null);
     }
+  };
+
+  const handleLeaveAndNavigate = async (destination: string) => {
+    if (isLeaving) return;
+
+    if (!isCreator && user) {
+      const res = await leaveRoom();
+      if (!res.success) {
+        // Failed to leave: do NOT navigate away! leaveError is rendered in the UI.
+        return;
+      }
+    }
+
+    router.push(destination);
   };
 
   return (
@@ -290,17 +310,38 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
                 </h1>
               </div>
 
-              {/* Refresh Action */}
-              <button
-                type="button"
-                onClick={() => refreshLobby()}
-                disabled={isRefreshing}
-                className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-zinc-300 bg-[#1E2337] border border-[#2B3252] hover:text-white hover:bg-[#252C45] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5376] cursor-pointer disabled:opacity-50 shrink-0"
-                aria-label="Refresh lobby"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-[#FF5376]" : ""}`} />
-                <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
-              </button>
+              {/* Header Actions */}
+              <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+                {/* Leave Room Action for Non-Creators */}
+                {!isCreator && (
+                  <button
+                    type="button"
+                    onClick={() => handleLeaveAndNavigate("/")}
+                    disabled={isLeaving}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-300 bg-rose-950/40 border border-rose-800/50 hover:bg-rose-900/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer disabled:opacity-50 shrink-0"
+                    aria-label="Leave room"
+                  >
+                    {isLeaving ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <LogOut className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isLeaving ? "Leaving..." : "Leave Room"}</span>
+                  </button>
+                )}
+
+                {/* Refresh Action */}
+                <button
+                  type="button"
+                  onClick={() => refreshLobby()}
+                  disabled={isRefreshing}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-zinc-300 bg-[#1E2337] border border-[#2B3252] hover:text-white hover:bg-[#252C45] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5376] cursor-pointer disabled:opacity-50 shrink-0"
+                  aria-label="Refresh lobby"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-[#FF5376]" : ""}`} />
+                  <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
+                </button>
+              </div>
             </div>
 
             {/* Participant Roster */}
@@ -457,22 +498,45 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
             </div>
           </div>
 
+          {/* Actionable Leave Error Banner */}
+          {leaveError && (
+            <div
+              role="alert"
+              data-testid="leave-room-error"
+              className="p-3.5 rounded-xl bg-rose-950/50 border border-rose-800/60 text-xs text-rose-300 flex items-start gap-2.5 animate-in fade-in duration-150"
+            >
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0">
+                <p className="font-bold text-rose-200">Could not leave room</p>
+                <p className="mt-0.5 text-rose-300 leading-relaxed">{leaveError}</p>
+              </div>
+            </div>
+          )}
+
           {/* Navigation Actions */}
           <div className="flex items-center justify-between text-xs pt-1">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors py-1 px-2 rounded-lg hover:bg-[#1E2337]"
+            <button
+              type="button"
+              onClick={() => handleLeaveAndNavigate("/")}
+              disabled={isLeaving}
+              className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors py-1.5 px-2.5 rounded-lg hover:bg-[#1E2337] disabled:opacity-50 cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Home</span>
-            </Link>
+              {isLeaving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ArrowLeft className="w-3.5 h-3.5" />
+              )}
+              <span>{isCreator ? "Back to Home" : "Leave & Back to Home"}</span>
+            </button>
 
-            <Link
-              href="/join"
-              className="text-zinc-400 hover:text-white transition-colors py-1 px-2 rounded-lg hover:bg-[#1E2337]"
+            <button
+              type="button"
+              onClick={() => handleLeaveAndNavigate("/join")}
+              disabled={isLeaving}
+              className="text-zinc-400 hover:text-white transition-colors py-1.5 px-2.5 rounded-lg hover:bg-[#1E2337] disabled:opacity-50 cursor-pointer"
             >
               Join another group
-            </Link>
+            </button>
           </div>
         </div>
       )}

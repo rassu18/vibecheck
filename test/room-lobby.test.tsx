@@ -10,6 +10,16 @@ import { createClient } from "@/lib/supabase/client";
 vi.mock("@/lib/hooks/useProfile");
 vi.mock("@/lib/supabase/client");
 
+const mockRouterPush = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: mockRouterPush,
+    replace: vi.fn(),
+    prefetch: vi.fn(),
+    back: vi.fn(),
+  }),
+}));
+
 describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
   let mockInitializeGuest = vi.fn<(displayName: string, avatarKey: string) => Promise<Profile | null>>();
   let mockUpdateProfile = vi.fn<(displayName: string, avatarKey: string) => Promise<Profile | null>>();
@@ -978,6 +988,374 @@ describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
 
       await waitFor(() => {
         expect(screen.getByTestId("room-name")).toHaveTextContent("Second Room");
+      });
+    });
+  });
+
+  describe("5. Room Membership Lifecycle & Leave Room Flow", () => {
+    let mockDeleteEqUser: ReturnType<typeof vi.fn>;
+    let mockDeleteEqGroup: ReturnType<typeof vi.fn>;
+    let mockDeleteFn: ReturnType<typeof vi.fn>;
+
+    const setupMemberUser = () => {
+      // Configure useProfile to return otherUserId (a regular member, not creator)
+      vi.spyOn(useProfileModule, "useProfile").mockReturnValue({
+        user: { id: otherUserId } as unknown as useProfileModule.UseProfileReturn["user"],
+        profile: {
+          id: otherUserId,
+          display_name: "GuestFriend",
+          avatar_key: "avatar_3",
+          is_anonymous: true,
+          created_at: "2026-10-22T00:00:00.000Z",
+          updated_at: "2026-10-22T00:00:00.000Z",
+        },
+        isLoading: false,
+        error: null,
+        isReady: true,
+        refreshProfile: mockRefreshProfile,
+        initializeGuest: mockInitializeGuest,
+        updateProfile: mockUpdateProfile,
+      });
+
+      mockDeleteEqUser = vi.fn().mockResolvedValue({ error: null });
+      mockDeleteEqGroup = vi.fn().mockReturnValue({
+        eq: mockDeleteEqUser,
+      });
+      mockDeleteFn = vi.fn().mockReturnValue({
+        eq: mockDeleteEqGroup,
+      });
+
+      mockFrom.mockImplementation((table: string) => {
+        if (table === "groups") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: mockActiveGroup,
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "group_members") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockResolvedValue({
+                  data: mockMembers,
+                  error: null,
+                }),
+              }),
+            }),
+            delete: mockDeleteFn,
+          };
+        }
+        return {
+          select: vi.fn().mockReturnValue({
+            in: vi.fn().mockResolvedValue({
+              data: mockProfiles,
+              error: null,
+            }),
+          }),
+        };
+      });
+    };
+
+    it("1. allows ordinary member to leave room, deletes membership, and navigates home", async () => {
+      setupMemberUser();
+      render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("room-name")).toHaveTextContent("Friday Night Crew");
+        expect(screen.getByRole("button", { name: /leave room/i })).toBeInTheDocument();
+      });
+
+      // Member clicks "Leave Room" in the header
+      const leaveBtn = screen.getByRole("button", { name: /leave room/i });
+      fireEvent.click(leaveBtn);
+
+      await waitFor(() => {
+        expect(mockDeleteFn).toHaveBeenCalled();
+        expect(mockDeleteEqGroup).toHaveBeenCalledWith("group_id", validGroupId);
+        expect(mockDeleteEqUser).toHaveBeenCalledWith("user_id", otherUserId);
+        expect(mockRouterPush).toHaveBeenCalledWith("/");
+      });
+    });
+
+    it("2. allows ordinary member to leave when clicking 'Leave & Back to Home' at bottom", async () => {
+      setupMemberUser();
+      render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /leave & back to home/i })).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /leave & back to home/i }));
+
+      await waitFor(() => {
+        expect(mockDeleteFn).toHaveBeenCalled();
+        expect(mockDeleteEqGroup).toHaveBeenCalledWith("group_id", validGroupId);
+        expect(mockDeleteEqUser).toHaveBeenCalledWith("user_id", otherUserId);
+        expect(mockRouterPush).toHaveBeenCalledWith("/");
+      });
+    });
+
+    it("3. allows ordinary member to leave when clicking 'Join another group' and navigates to /join", async () => {
+      setupMemberUser();
+      render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /join another group/i })).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /join another group/i }));
+
+      await waitFor(() => {
+        expect(mockDeleteFn).toHaveBeenCalled();
+        expect(mockDeleteEqGroup).toHaveBeenCalledWith("group_id", validGroupId);
+        expect(mockDeleteEqUser).toHaveBeenCalledWith("user_id", otherUserId);
+        expect(mockRouterPush).toHaveBeenCalledWith("/join");
+      });
+    });
+
+    it("4. displays actionable error and prevents navigation if leave deletion fails", async () => {
+      setupMemberUser();
+      mockDeleteEqUser.mockResolvedValue({
+        error: { message: "Database connection failed during leave" },
+      });
+
+      render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /leave room/i })).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /leave room/i }));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("leave-room-error")).toBeInTheDocument();
+        expect(screen.getByText(/database connection failed during leave/i)).toBeInTheDocument();
+      });
+
+      // Navigation MUST be prevented so the user is not left in a stale state unknowingly
+      expect(mockRouterPush).not.toHaveBeenCalled();
+      // Lobby remains visible so user can retry
+      expect(screen.getByTestId("room-name")).toHaveTextContent("Friday Night Crew");
+    });
+
+    it("5. prevents creator from leaving room; hides header leave button and navigates directly on Back to Home", async () => {
+      // Host / creator is logged in (mockUserId)
+      vi.spyOn(useProfileModule, "useProfile").mockReturnValue({
+        user: { id: mockUserId } as unknown as useProfileModule.UseProfileReturn["user"],
+        profile: mockUserProfile,
+        isLoading: false,
+        error: null,
+        isReady: true,
+        refreshProfile: mockRefreshProfile,
+        initializeGuest: mockInitializeGuest,
+        updateProfile: mockUpdateProfile,
+      });
+
+      mockDeleteFn = vi.fn();
+      mockFrom.mockImplementation((table: string) => {
+        if (table === "groups") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: mockActiveGroup,
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "group_members") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockResolvedValue({
+                  data: mockMembers,
+                  error: null,
+                }),
+              }),
+            }),
+            delete: mockDeleteFn,
+          };
+        }
+        return {
+          select: vi.fn().mockReturnValue({
+            in: vi.fn().mockResolvedValue({
+              data: mockProfiles,
+              error: null,
+            }),
+          }),
+        };
+      });
+
+      render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("room-name")).toHaveTextContent("Friday Night Crew");
+      });
+
+      // Creator does NOT have "Leave Room" button
+      expect(screen.queryByRole("button", { name: /^leave room$/i })).not.toBeInTheDocument();
+
+      // Bottom button for creator is "Back to Home", which navigates without deleting creator row
+      const backHomeBtn = screen.getByRole("button", { name: /back to home/i });
+      fireEvent.click(backHomeBtn);
+
+      await waitFor(() => {
+        expect(mockRouterPush).toHaveBeenCalledWith("/");
+      });
+      // Delete was never called
+      expect(mockDeleteFn).not.toHaveBeenCalled();
+    });
+
+    it("6. strictly scopes delete to current user's ID, preventing unauthorized third-party deletion", async () => {
+      setupMemberUser();
+      render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /leave room/i })).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /leave room/i }));
+
+      await waitFor(() => {
+        expect(mockDeleteEqUser).toHaveBeenCalledWith("user_id", otherUserId);
+        // Ensure it NEVER called delete with creator's ID or any other ID
+        expect(mockDeleteEqUser).not.toHaveBeenCalledWith("user_id", mockUserId);
+      });
+    });
+
+    it("7. unmounting or page refresh does NOT delete membership", async () => {
+      setupMemberUser();
+      const { unmount } = render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("room-name")).toHaveTextContent("Friday Night Crew");
+      });
+
+      // Simulate component unmount (such as ordinary route transition or browser refresh)
+      unmount();
+
+      // Unmounting must NEVER delete membership
+      expect(mockDeleteFn).not.toHaveBeenCalled();
+    });
+
+    it("8. updates host lobby roster in real-time when another member leaves", async () => {
+      // Host (mockUserId) is viewing the lobby
+      vi.spyOn(useProfileModule, "useProfile").mockReturnValue({
+        user: { id: mockUserId } as unknown as useProfileModule.UseProfileReturn["user"],
+        profile: mockUserProfile,
+        isLoading: false,
+        error: null,
+        isReady: true,
+        refreshProfile: mockRefreshProfile,
+        initializeGuest: mockInitializeGuest,
+        updateProfile: mockUpdateProfile,
+      });
+
+      mockFrom.mockImplementation((table: string) => {
+        if (table === "groups") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: mockActiveGroup,
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "group_members") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockResolvedValue({
+                  data: mockMembers, // Initially has HostPlayer and GuestFriend
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          select: vi.fn().mockReturnValue({
+            in: vi.fn().mockResolvedValue({
+              data: mockProfiles,
+              error: null,
+            }),
+          }),
+        };
+      });
+
+      render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByText("GuestFriend")).toBeInTheDocument();
+        expect(screen.getByText(/2 ready/i)).toBeInTheDocument();
+        expect(activeOnCallback).toBeTruthy();
+      });
+
+      // Member leaves: Database now returns only HostPlayer
+      const remainingMembers = [mockMembers[0]];
+      const remainingProfiles = [mockProfiles[0]];
+
+      mockFrom.mockImplementation((table: string) => {
+        if (table === "groups") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: mockActiveGroup,
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "group_members") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockResolvedValue({
+                  data: remainingMembers,
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          select: vi.fn().mockReturnValue({
+            in: vi.fn().mockResolvedValue({
+              data: remainingProfiles,
+              error: null,
+            }),
+          }),
+        };
+      });
+
+      // Realtime sends DELETE event to the host
+      await act(async () => {
+        activeOnCallback!({
+          eventType: "DELETE",
+          old: { id: "mem-2", group_id: validGroupId, user_id: otherUserId },
+        });
+        await new Promise((r) => setTimeout(r, 250));
+      });
+
+      await waitFor(() => {
+        // GuestFriend is removed from the host's screen
+        expect(screen.queryByText("GuestFriend")).not.toBeInTheDocument();
+        // Count updates
+        expect(screen.getByText(/1 ready/i)).toBeInTheDocument();
+        expect(screen.getByText(/1 player/i)).toBeInTheDocument();
       });
     });
   });
