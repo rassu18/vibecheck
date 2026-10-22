@@ -37,6 +37,107 @@ export interface RotateGroupInviteTokenResult {
   new_invite_token: string;
 }
 
+export type QuestionCategory =
+  | 'everyday'
+  | 'hobbies'
+  | 'food'
+  | 'travel'
+  | 'entertainment'
+  | 'gaming'
+  | 'sports';
+
+export type QuestionTone = 'playful' | 'absurd' | 'lighthearted' | 'thoughtful';
+
+export interface StartGameRoundResult {
+  game_id: string;
+  round_id: string;
+  round_number: number;
+  category: QuestionCategory;
+  status: 'voting';
+  question: {
+    id: string;
+    prompt: string;
+    category: QuestionCategory;
+    tone: QuestionTone;
+  };
+}
+
+export interface SubmitRoundVoteResult {
+  success: true;
+  round_id: string;
+  target_user_id: string;
+}
+
+export interface RevealRoundResultsResult {
+  success: true;
+  round_id: string;
+  status: 'revealed';
+  already_revealed: boolean;
+}
+
+export interface GameParticipantState {
+  user_id: string;
+  display_name: string;
+  avatar_key: string;
+  role: 'creator' | 'member';
+  is_current_user: boolean;
+  has_voted: boolean;
+}
+
+export interface VoteTallyVoter {
+  voter_id: string;
+  display_name: string;
+  avatar_key: string;
+}
+
+export interface RoundVoteTally {
+  target_user_id: string;
+  display_name: string;
+  avatar_key: string;
+  vote_count: number;
+  voters: VoteTallyVoter[];
+}
+
+export interface RoundWinner {
+  target_user_id: string;
+  display_name: string;
+  avatar_key: string;
+  vote_count: number;
+}
+
+export interface ActiveRoundState {
+  id: string;
+  round_number: number;
+  category: QuestionCategory;
+  status: 'voting' | 'revealed' | 'completed';
+  vote_count: number;
+  started_at: string;
+  revealed_at: string | null;
+  completed_at: string | null;
+  question: {
+    id: string;
+    prompt: string;
+    category: QuestionCategory;
+    tone: QuestionTone;
+  };
+  participants: GameParticipantState[];
+  my_vote_target_id: string | null;
+  results: RoundVoteTally[] | null;
+  winners: RoundWinner[];
+}
+
+export type GetRoomGameStateResult =
+  | {
+      has_active_game: false;
+      group_id: string;
+    }
+  | {
+      has_active_game: true;
+      game_id: string;
+      is_creator: boolean;
+      round: ActiveRoundState | null;
+    };
+
 export type Database = {
   public: {
     Tables: {
@@ -152,8 +253,8 @@ export type Database = {
           id: string;
           prompt: string;
           game_type: 'most_likely_to';
-          category: 'everyday' | 'hobbies' | 'food' | 'travel' | 'entertainment' | 'gaming' | 'sports';
-          tone: 'playful' | 'absurd' | 'lighthearted' | 'thoughtful';
+          category: QuestionCategory;
+          tone: QuestionTone;
           language: string;
           locale: string;
           age_suitability: 'all_ages' | 'teen' | 'mature_17_plus';
@@ -168,8 +269,8 @@ export type Database = {
           id?: string;
           prompt: string;
           game_type?: 'most_likely_to';
-          category: 'everyday' | 'hobbies' | 'food' | 'travel' | 'entertainment' | 'gaming' | 'sports';
-          tone?: 'playful' | 'absurd' | 'lighthearted' | 'thoughtful';
+          category: QuestionCategory;
+          tone?: QuestionTone;
           language?: string;
           locale?: string;
           age_suitability?: 'all_ages' | 'teen' | 'mature_17_plus';
@@ -184,8 +285,8 @@ export type Database = {
           id?: string;
           prompt?: string;
           game_type?: 'most_likely_to';
-          category?: 'everyday' | 'hobbies' | 'food' | 'travel' | 'entertainment' | 'gaming' | 'sports';
-          tone?: 'playful' | 'absurd' | 'lighthearted' | 'thoughtful';
+          category?: QuestionCategory;
+          tone?: QuestionTone;
           language?: string;
           locale?: string;
           age_suitability?: 'all_ages' | 'teen' | 'mature_17_plus';
@@ -197,6 +298,168 @@ export type Database = {
           created_at?: string;
         };
         Relationships: [];
+      };
+      games: {
+        Row: {
+          id: string;
+          group_id: string;
+          status: 'in_progress' | 'completed' | 'abandoned';
+          created_by: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          group_id: string;
+          status?: 'in_progress' | 'completed' | 'abandoned';
+          created_by: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          group_id?: string;
+          status?: 'in_progress' | 'completed' | 'abandoned';
+          created_by?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "games_group_id_fkey";
+            columns: ["group_id"];
+            isOneToOne: false;
+            referencedRelation: "groups";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "games_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      game_rounds: {
+        Row: {
+          id: string;
+          game_id: string;
+          group_id: string;
+          round_number: number;
+          question_id: string;
+          category: QuestionCategory;
+          status: 'voting' | 'revealed' | 'completed';
+          vote_count: number;
+          started_at: string;
+          revealed_at: string | null;
+          completed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          game_id: string;
+          group_id: string;
+          round_number: number;
+          question_id: string;
+          category: QuestionCategory;
+          status?: 'voting' | 'revealed' | 'completed';
+          vote_count?: number;
+          started_at?: string;
+          revealed_at?: string | null;
+          completed_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          game_id?: string;
+          group_id?: string;
+          round_number?: number;
+          question_id?: string;
+          category?: QuestionCategory;
+          status?: 'voting' | 'revealed' | 'completed';
+          vote_count?: number;
+          started_at?: string;
+          revealed_at?: string | null;
+          completed_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "game_rounds_game_id_fkey";
+            columns: ["game_id"];
+            isOneToOne: false;
+            referencedRelation: "games";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "game_rounds_group_id_fkey";
+            columns: ["group_id"];
+            isOneToOne: false;
+            referencedRelation: "groups";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "game_rounds_question_id_fkey";
+            columns: ["question_id"];
+            isOneToOne: false;
+            referencedRelation: "question_library";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      round_votes: {
+        Row: {
+          id: string;
+          round_id: string;
+          group_id: string;
+          voter_id: string;
+          target_user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          round_id: string;
+          group_id: string;
+          voter_id: string;
+          target_user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          round_id?: string;
+          group_id?: string;
+          voter_id?: string;
+          target_user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "round_votes_round_id_fkey";
+            columns: ["round_id"];
+            isOneToOne: false;
+            referencedRelation: "game_rounds";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "round_votes_group_id_fkey";
+            columns: ["group_id"];
+            isOneToOne: false;
+            referencedRelation: "groups";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "round_votes_voter_id_fkey";
+            columns: ["voter_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "round_votes_target_user_id_fkey";
+            columns: ["target_user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          }
+        ];
       };
     };
     Views: {
@@ -234,6 +497,32 @@ export type Database = {
       generate_secure_token: {
         Args: { p_length?: number };
         Returns: string;
+      };
+      start_game_round: {
+        Args: {
+          p_group_id: string;
+          p_category?: string | null;
+        };
+        Returns: StartGameRoundResult;
+      };
+      submit_round_vote: {
+        Args: {
+          p_round_id: string;
+          p_target_user_id: string;
+        };
+        Returns: SubmitRoundVoteResult;
+      };
+      reveal_round_results: {
+        Args: {
+          p_round_id: string;
+        };
+        Returns: RevealRoundResultsResult;
+      };
+      get_room_game_state: {
+        Args: {
+          p_group_id: string;
+        };
+        Returns: GetRoomGameStateResult;
       };
     };
   };
