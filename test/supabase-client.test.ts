@@ -19,13 +19,26 @@ describe('Supabase Client Utilities & Security Guards', () => {
   describe('Browser Client (createClient)', () => {
     it('throws a helpful configuration error if public keys are missing', () => {
       delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
       delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
       expect(() => createClient()).toThrowError(/Missing Supabase public configuration/i);
     });
 
-    it('initializes cleanly when valid public configuration is provided', () => {
+    it('initializes cleanly when NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY is provided', () => {
       process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable-test-key-12345';
+
+      const client = createClient();
+      expect(client).toBeDefined();
+      expect(typeof client.from).toBe('function');
+      expect(typeof client.auth.signInAnonymously).toBe('function');
+    });
+
+    it('initializes cleanly when legacy NEXT_PUBLIC_SUPABASE_ANON_KEY is provided', () => {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
+      delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-test-key-12345';
 
       const client = createClient();
