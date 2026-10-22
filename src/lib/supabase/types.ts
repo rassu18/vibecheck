@@ -34,6 +34,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
+        Relationships: [];
       };
       groups: {
         Row: {
@@ -66,6 +67,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
+        Relationships: [];
       };
       group_members: {
         Row: {
@@ -89,6 +91,7 @@ export type Database = {
           role?: 'creator' | 'member';
           joined_at?: string;
         };
+        Relationships: [];
       };
       question_library: {
         Row: {
@@ -139,7 +142,11 @@ export type Database = {
           is_active?: boolean;
           created_at?: string;
         };
+        Relationships: [];
       };
+    };
+    Views: {
+      [_ in never]: never;
     };
     Functions: {
       create_group_secure: {
