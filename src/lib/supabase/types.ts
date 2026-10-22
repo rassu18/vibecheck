@@ -158,6 +158,18 @@ export type Database = {
         Args: { p_group_id: string };
         Returns: Json;
       };
+      is_group_member: {
+        Args: { p_group_id: string; p_user_id?: string };
+        Returns: boolean;
+      };
+      share_common_group: {
+        Args: { p_user_a: string; p_user_b?: string };
+        Returns: boolean;
+      };
+      is_group_creator: {
+        Args: { p_group_id: string; p_user_id?: string };
+        Returns: boolean;
+      };
       generate_secure_token: {
         Args: { p_length?: number };
         Returns: string;

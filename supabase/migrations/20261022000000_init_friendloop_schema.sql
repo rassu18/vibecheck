@@ -1,12 +1,13 @@
--- FriendLoop Milestone 2: Core Data Schema & Row-Level Security
+-- FriendLoop Milestone 2: Hardened Core Data Schema, Functions & Row-Level Security
 -- Migration: 20261022000000_init_friendloop_schema.sql
 -- Covers: profiles, groups, group_members, question_library (curated & reviewed)
+-- Security: Non-recursive RLS, atomic RPCs, search_path isolation, strict grants.
 
--- Enable cryptographic extensions for secure tokens
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+-- 1. Ensure cryptographic extensions exist
+CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA extensions;
 
 -- ============================================================================
--- 1. PROFILES (Linked to Supabase Auth)
+-- 1. PROFILES TABLE
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.profiles (
     id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -16,53 +17,65 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
 
-    -- Constraints
+    -- Constraints & Input Validation
     CONSTRAINT chk_display_name_length CHECK (char_length(trim(display_name)) >= 2 AND char_length(trim(display_name)) <= 30),
-    CONSTRAINT chk_avatar_key_length CHECK (char_length(trim(avatar_key)) >= 1 AND char_length(trim(avatar_key)) <= 50)
+    CONSTRAINT chk_avatar_key_format CHECK (avatar_key ~ '^[a-zA-Z0-9_-]{1,20}$')
 );
 
 CREATE INDEX IF NOT EXISTS idx_profiles_created_at ON public.profiles(created_at);
 
--- Trigger to automatically create a public profile when a user signs up (anonymous or authenticated)
+-- Profile provisioner trigger on auth.users (hardened search_path & input sanitization)
 CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
 DECLARE
-    v_display_name TEXT;
+    v_raw_name TEXT;
+    v_clean_name TEXT;
+    v_avatar_key TEXT;
 BEGIN
-    -- Determine display name from metadata or default to guest name
-    v_display_name := coalesce(
-        new.raw_user_meta_data->>'display_name',
-        'Guest ' || substr(new.id::text, 1, 6)
-    );
+    v_raw_name := new.raw_user_meta_data->>'display_name';
 
-    -- Ensure length limits are respected
-    IF char_length(trim(v_display_name)) < 2 THEN
-        v_display_name := 'Guest ' || substr(new.id::text, 1, 6);
-    ELSIF char_length(trim(v_display_name)) > 30 THEN
-        v_display_name := substr(trim(v_display_name), 1, 30);
+    IF v_raw_name IS NOT NULL THEN
+        -- Strip null bytes and control characters
+        v_clean_name := trim(regexp_replace(v_raw_name, '[\x00-\x1F\x7F-\x9F]', '', 'g'));
+        IF char_length(v_clean_name) < 2 THEN
+            v_clean_name := 'Guest ' || substr(new.id::text, 1, 6);
+        ELSIF char_length(v_clean_name) > 30 THEN
+            v_clean_name := substr(v_clean_name, 1, 30);
+        END IF;
+    ELSE
+        v_clean_name := 'Guest ' || substr(new.id::text, 1, 6);
+    END IF;
+
+    -- Validate avatar_key against strict format, falling back to 'avatar_1'
+    v_avatar_key := new.raw_user_meta_data->>'avatar_key';
+    IF v_avatar_key IS NULL OR NOT (v_avatar_key ~ '^[a-zA-Z0-9_-]{1,20}$') THEN
+        v_avatar_key := 'avatar_1';
     END IF;
 
     INSERT INTO public.profiles (id, display_name, avatar_key, is_anonymous)
     VALUES (
         new.id,
-        v_display_name,
-        coalesce(new.raw_user_meta_data->>'avatar_key', 'avatar_1'),
+        v_clean_name,
+        v_avatar_key,
         coalesce((new.is_anonymous)::boolean, true)
     )
     ON CONFLICT (id) DO NOTHING;
 
     RETURN new;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$$;
 
--- Drop trigger if already exists and recreate
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
     AFTER INSERT ON auth.users
     FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- ============================================================================
--- 2. GROUPS
+-- 2. GROUPS TABLE
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.groups (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -74,36 +87,17 @@ CREATE TABLE IF NOT EXISTS public.groups (
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
 
-    -- Constraints
+    -- Constraints & Input Validation
     CONSTRAINT chk_group_name_length CHECK (char_length(trim(name)) >= 2 AND char_length(trim(name)) <= 50),
-    CONSTRAINT chk_invite_token_length CHECK (char_length(trim(invite_token)) >= 8 AND char_length(trim(invite_token)) <= 64)
+    CONSTRAINT chk_invite_token_format CHECK (invite_token ~ '^[a-zA-Z0-9_-]{8,64}$')
 );
 
 CREATE INDEX IF NOT EXISTS idx_groups_creator_id ON public.groups(creator_id);
 CREATE INDEX IF NOT EXISTS idx_groups_invite_token ON public.groups(invite_token);
 CREATE INDEX IF NOT EXISTS idx_groups_status ON public.groups(status);
 
--- Helper to generate cryptographically secure base62 unguessable tokens
-CREATE OR REPLACE FUNCTION public.generate_secure_token(p_length INT DEFAULT 12)
-RETURNS TEXT AS $$
-DECLARE
-    v_bytes BYTEA;
-    v_chars TEXT := '23456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ'; -- Excludes confusing 0/O, 1/I/l
-    v_result TEXT := '';
-    v_index INT;
-    v_chars_len INT := length(v_chars);
-BEGIN
-    v_bytes := gen_random_bytes(p_length);
-    FOR i IN 0..(p_length - 1) LOOP
-        v_index := (get_byte(v_bytes, i) % v_chars_len) + 1;
-        v_result := v_result || substr(v_chars, v_index, 1);
-    END LOOP;
-    RETURN v_result;
-END;
-$$ LANGUAGE plpgsql VOLATILE;
-
 -- ============================================================================
--- 3. GROUP MEMBERS
+-- 3. GROUP MEMBERS TABLE
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.group_members (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -147,14 +141,105 @@ CREATE INDEX IF NOT EXISTS idx_questions_review_active ON public.question_librar
 CREATE INDEX IF NOT EXISTS idx_questions_category_locale ON public.question_library(category, locale);
 
 -- ============================================================================
--- 5. SECURE STORED PROCEDURES (Atomic Server Actions)
+-- 5. SECURE INTERNAL HELPERS (Bypass Recursive RLS Safely)
 -- ============================================================================
 
--- Function A: Atomically create a group and assign creator membership
+-- Internal secure token generator (bounded input length, restricted from PUBLIC)
+CREATE OR REPLACE FUNCTION public.generate_secure_token(p_length INT DEFAULT 12)
+RETURNS TEXT
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, extensions, public
+AS $$
+DECLARE
+    v_bytes BYTEA;
+    v_chars CONSTANT TEXT := '23456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ'; -- excludes 0/O, 1/I/l
+    v_result TEXT := '';
+    v_index INT;
+    v_chars_len CONSTANT INT := length(v_chars);
+    v_len INT;
+BEGIN
+    -- Bound length strictly between 8 and 64
+    IF p_length IS NULL OR p_length < 8 THEN
+        v_len := 8;
+    ELSIF p_length > 64 THEN
+        v_len := 64;
+    ELSE
+        v_len := p_length;
+    END IF;
+
+    v_bytes := extensions.gen_random_bytes(v_len);
+    FOR i IN 0..(v_len - 1) LOOP
+        v_index := (get_byte(v_bytes, i) % v_chars_len) + 1;
+        v_result := v_result || substr(v_chars, v_index, 1);
+    END LOOP;
+    RETURN v_result;
+END;
+$$;
+
+-- Non-recursive helper: checks if a user is a member of a group
+CREATE OR REPLACE FUNCTION public.is_group_member(p_group_id UUID, p_user_id UUID DEFAULT auth.uid())
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.group_members
+        WHERE group_id = p_group_id
+          AND user_id = coalesce(p_user_id, auth.uid())
+    );
+$$;
+
+-- Non-recursive helper: checks if two users share at least one mutual group
+CREATE OR REPLACE FUNCTION public.share_common_group(p_user_a UUID, p_user_b UUID DEFAULT auth.uid())
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.group_members gm1
+        JOIN public.group_members gm2 ON gm1.group_id = gm2.group_id
+        WHERE gm1.user_id = p_user_a
+          AND gm2.user_id = coalesce(p_user_b, auth.uid())
+    );
+$$;
+
+-- Non-recursive helper: checks if a user is the room creator
+CREATE OR REPLACE FUNCTION public.is_group_creator(p_group_id UUID, p_user_id UUID DEFAULT auth.uid())
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.groups
+        WHERE id = p_group_id
+          AND creator_id = coalesce(p_user_id, auth.uid())
+    );
+$$;
+
+-- ============================================================================
+-- 6. APPLICATION RPCS (Atomic, Authorized Server Procedures)
+-- ============================================================================
+
+-- Function A: Atomically create group & creator membership (direct table INSERT is revoked)
 CREATE OR REPLACE FUNCTION public.create_group_secure(
     p_name TEXT
 )
-RETURNS JSONB AS $$
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, extensions, public
+AS $$
 DECLARE
     v_user_id UUID;
     v_clean_name TEXT;
@@ -166,16 +251,16 @@ BEGIN
         RAISE EXCEPTION 'Authentication required to create a group' USING ERRCODE = '42501';
     END IF;
 
-    -- Clean & validate name
-    v_clean_name := trim(p_name);
+    -- Validate input bounds & strip control chars
+    v_clean_name := trim(regexp_replace(coalesce(p_name, ''), '[\x00-\x1F\x7F-\x9F]', '', 'g'));
     IF char_length(v_clean_name) < 2 OR char_length(v_clean_name) > 50 THEN
         RAISE EXCEPTION 'Group name must be between 2 and 50 characters' USING ERRCODE = '22000';
     END IF;
 
-    -- Generate unguessable token
+    -- Generate secure unguessable 12-char token
     v_token := public.generate_secure_token(12);
 
-    -- Insert group
+    -- Atomically insert group
     INSERT INTO public.groups (name, creator_id, invite_token, status)
     VALUES (v_clean_name, v_user_id, v_token, 'active')
     RETURNING id INTO v_new_group_id;
@@ -191,21 +276,36 @@ BEGIN
         'role', 'creator'
     );
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$$;
 
 -- Function B: Public preview of an invite token (avoids leaking private room members)
 CREATE OR REPLACE FUNCTION public.preview_group_invite(
     p_invite_token TEXT
 )
-RETURNS JSONB AS $$
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
 DECLARE
+    v_clean_token TEXT;
     v_group RECORD;
     v_member_count INT;
 BEGIN
+    v_clean_token := trim(coalesce(p_invite_token, ''));
+
+    -- Validate token length and format before query
+    IF char_length(v_clean_token) < 8 OR char_length(v_clean_token) > 64 OR NOT (v_clean_token ~ '^[a-zA-Z0-9_-]+$') THEN
+        RETURN jsonb_build_object(
+            'is_valid', false,
+            'message', 'Invite link is invalid or malformed.'
+        );
+    END IF;
+
     SELECT id, name, invite_enabled, status
     INTO v_group
     FROM public.groups
-    WHERE invite_token = trim(p_invite_token)
+    WHERE invite_token = v_clean_token
       AND status = 'active';
 
     IF NOT FOUND OR NOT v_group.invite_enabled THEN
@@ -219,6 +319,7 @@ BEGIN
     FROM public.group_members
     WHERE group_id = v_group.id;
 
+    -- Return strictly sanitized public preview metadata
     RETURN jsonb_build_object(
         'is_valid', true,
         'group_id', v_group.id,
@@ -226,15 +327,20 @@ BEGIN
         'member_count', v_member_count
     );
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$$;
 
 -- Function C: Atomically join group via invite token
 CREATE OR REPLACE FUNCTION public.join_group_via_invite(
     p_invite_token TEXT
 )
-RETURNS JSONB AS $$
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
 DECLARE
     v_user_id UUID;
+    v_clean_token TEXT;
     v_group RECORD;
     v_existing_role TEXT;
 BEGIN
@@ -243,10 +349,15 @@ BEGIN
         RAISE EXCEPTION 'Authentication required to join group' USING ERRCODE = '42501';
     END IF;
 
+    v_clean_token := trim(coalesce(p_invite_token, ''));
+    IF char_length(v_clean_token) < 8 OR char_length(v_clean_token) > 64 OR NOT (v_clean_token ~ '^[a-zA-Z0-9_-]+$') THEN
+        RAISE EXCEPTION 'Invalid invite token format' USING ERRCODE = '22000';
+    END IF;
+
     SELECT id, name, invite_enabled, status
     INTO v_group
     FROM public.groups
-    WHERE invite_token = trim(p_invite_token)
+    WHERE invite_token = v_clean_token
       AND status = 'active';
 
     IF NOT FOUND THEN
@@ -271,7 +382,7 @@ BEGIN
         );
     END IF;
 
-    -- Insert as 'member' (never trusted client assignment)
+    -- Assign 'member' role strictly on server (client cannot self-assign role)
     INSERT INTO public.group_members (group_id, user_id, role)
     VALUES (v_group.id, v_user_id, 'member');
 
@@ -282,23 +393,31 @@ BEGIN
         'already_member', false
     );
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$$;
 
--- Function D: Rotate invite token (Creator only)
+-- Function D: Rotate invite token (Room creator only)
 CREATE OR REPLACE FUNCTION public.rotate_group_invite_token(
     p_group_id UUID
 )
-RETURNS JSONB AS $$
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, extensions, public
+AS $$
 DECLARE
     v_user_id UUID;
     v_new_token TEXT;
 BEGIN
     v_user_id := auth.uid();
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+    END IF;
 
-    IF NOT EXISTS (
-        SELECT 1 FROM public.groups
-        WHERE id = p_group_id AND creator_id = v_user_id
-    ) THEN
+    IF p_group_id IS NULL THEN
+        RAISE EXCEPTION 'Group ID is required' USING ERRCODE = '22000';
+    END IF;
+
+    IF NOT public.is_group_creator(p_group_id, v_user_id) THEN
         RAISE EXCEPTION 'Only the room creator can rotate the invite token' USING ERRCODE = '42501';
     END IF;
 
@@ -314,37 +433,29 @@ BEGIN
         'new_invite_token', v_new_token
     );
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$$;
 
 -- ============================================================================
--- 6. ROW-LEVEL SECURITY (RLS) POLICIES
+-- 7. ROW-LEVEL SECURITY (RLS) POLICIES
 -- ============================================================================
 
--- Enable RLS across all tables
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.groups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.question_library ENABLE ROW LEVEL SECURITY;
 
 -- ----------------------------------------------------------------------------
--- PROFILES POLICIES
+-- PROFILES POLICIES (Uses non-recursive share_common_group)
 -- ----------------------------------------------------------------------------
--- Any user can view their own profile, or profiles of players in shared groups
 CREATE POLICY "profiles_select_policy"
 ON public.profiles
 FOR SELECT
 TO authenticated
 USING (
     id = auth.uid()
-    OR EXISTS (
-        SELECT 1 FROM public.group_members gm_me
-        JOIN public.group_members gm_other ON gm_me.group_id = gm_other.group_id
-        WHERE gm_me.user_id = auth.uid()
-          AND gm_other.user_id = profiles.id
-    )
+    OR public.share_common_group(id, auth.uid())
 );
 
--- Users can only update their own profile
 CREATE POLICY "profiles_update_own"
 ON public.profiles
 FOR UPDATE
@@ -353,30 +464,21 @@ USING (id = auth.uid())
 WITH CHECK (id = auth.uid());
 
 -- ----------------------------------------------------------------------------
--- GROUPS POLICIES
+-- GROUPS POLICIES (Uses non-recursive is_group_member & is_group_creator)
 -- ----------------------------------------------------------------------------
--- Private Room Rule: Only members of a group can view the group details.
--- A group must NOT be publicly readable merely because someone knows an invite token!
+-- Members only can select group details (knowing invite token does NOT grant SELECT)
 CREATE POLICY "groups_select_members_only"
 ON public.groups
 FOR SELECT
 TO authenticated
 USING (
-    EXISTS (
-        SELECT 1 FROM public.group_members gm
-        WHERE gm.group_id = groups.id
-          AND gm.user_id = auth.uid()
-    )
+    public.is_group_member(id, auth.uid())
 );
 
--- Group creation is mediated by create_group_secure() or checked directly
-CREATE POLICY "groups_insert_creator_only"
-ON public.groups
-FOR INSERT
-TO authenticated
-WITH CHECK (creator_id = auth.uid());
+-- Note: Direct INSERT is intentionally NOT permitted via RLS or grants.
+-- Groups must be created through create_group_secure() to guarantee atomic creator membership.
 
--- Only the creator can update group settings
+-- Only creator can update group name, status, or invite_enabled
 CREATE POLICY "groups_update_creator_only"
 ON public.groups
 FOR UPDATE
@@ -384,7 +486,7 @@ TO authenticated
 USING (creator_id = auth.uid())
 WITH CHECK (creator_id = auth.uid());
 
--- Only the creator can delete/archive a group
+-- Only creator can delete/archive group
 CREATE POLICY "groups_delete_creator_only"
 ON public.groups
 FOR DELETE
@@ -392,39 +494,34 @@ TO authenticated
 USING (creator_id = auth.uid());
 
 -- ----------------------------------------------------------------------------
--- GROUP MEMBERS POLICIES
+-- GROUP MEMBERS POLICIES (Uses non-recursive is_group_member & is_group_creator)
 -- ----------------------------------------------------------------------------
--- Members can only view the member list of groups they belong to
+-- Members can view the member roster of groups they belong to
 CREATE POLICY "group_members_select_policy"
 ON public.group_members
 FOR SELECT
 TO authenticated
 USING (
-    EXISTS (
-        SELECT 1 FROM public.group_members gm
-        WHERE gm.group_id = group_members.group_id
-          AND gm.user_id = auth.uid()
-    )
+    public.is_group_member(group_id, auth.uid())
 );
 
--- Members can leave a group (if not creator), or creator can remove members
+-- Note: Direct INSERT or UPDATE is intentionally NOT permitted via RLS or grants.
+-- Memberships must be created via create_group_secure() or join_group_via_invite().
+
+-- A member can leave (if not creator), or the creator can kick members
 CREATE POLICY "group_members_delete_policy"
 ON public.group_members
 FOR DELETE
 TO authenticated
 USING (
     (user_id = auth.uid() AND role != 'creator')
-    OR EXISTS (
-        SELECT 1 FROM public.groups g
-        WHERE g.id = group_members.group_id
-          AND g.creator_id = auth.uid()
-    )
+    OR public.is_group_creator(group_id, auth.uid())
 );
 
 -- ----------------------------------------------------------------------------
--- QUESTION LIBRARY POLICIES (Content Safety Invariant)
+-- QUESTION LIBRARY POLICIES (Mandatory Content Safety Enforcement)
 -- ----------------------------------------------------------------------------
--- Acceptance criterion: No question may be read or played unless it has passed review!
+-- Clients can only read approved, active questions.
 CREATE POLICY "question_library_select_approved"
 ON public.question_library
 FOR SELECT
@@ -434,5 +531,61 @@ USING (
     AND is_active = true
 );
 
--- No direct client inserts/updates to question library (curators only via service_role)
--- Default deny for anon/authenticated insert/update/delete.
+-- ============================================================================
+-- 8. TABLE PRIVILEGE GRANTS (Least-Privilege Enforcement)
+-- ============================================================================
+
+-- Revoke all direct permissions from public/anon/authenticated
+REVOKE ALL ON TABLE public.profiles FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.groups FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.group_members FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.question_library FROM PUBLIC, anon, authenticated;
+
+-- PROFILES: Authenticated can read (via RLS) and update only safe profile columns
+GRANT SELECT ON TABLE public.profiles TO authenticated;
+GRANT UPDATE (display_name, avatar_key, updated_at) ON TABLE public.profiles TO authenticated;
+
+-- GROUPS: Authenticated can read (via RLS) and update safe fields (creator only via RLS).
+-- Crucial: NO INSERT grant! Enforces atomic create_group_secure() RPC.
+GRANT SELECT ON TABLE public.groups TO authenticated;
+GRANT UPDATE (name, status, invite_enabled, updated_at), DELETE ON TABLE public.groups TO authenticated;
+
+-- GROUP_MEMBERS: Authenticated can read (via RLS) and delete (leave/kick via RLS).
+-- Crucial: NO INSERT or UPDATE grant! Enforces join_group_via_invite() RPC.
+GRANT SELECT, DELETE ON TABLE public.group_members TO authenticated;
+
+-- QUESTION_LIBRARY: Authenticated can read approved questions (via RLS).
+GRANT SELECT ON TABLE public.question_library TO authenticated;
+
+-- ============================================================================
+-- 9. FUNCTION PRIVILEGE GRANTS (Explicit Execution Control)
+-- ============================================================================
+
+-- Internal functions: revoked from public/anon/authenticated
+REVOKE ALL ON FUNCTION public.generate_secure_token(INT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+
+-- RLS helper functions: granted to authenticated
+REVOKE ALL ON FUNCTION public.is_group_member(UUID, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_group_member(UUID, UUID) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.share_common_group(UUID, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.share_common_group(UUID, UUID) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.is_group_creator(UUID, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_group_creator(UUID, UUID) TO authenticated;
+
+-- Application RPCs:
+-- Preview is accessible to both anon & authenticated (returns only public metadata)
+REVOKE ALL ON FUNCTION public.preview_group_invite(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.preview_group_invite(TEXT) TO anon, authenticated;
+
+-- Group creation & join require authenticated sessions
+REVOKE ALL ON FUNCTION public.create_group_secure(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_group_secure(TEXT) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.join_group_via_invite(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.join_group_via_invite(TEXT) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.rotate_group_invite_token(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rotate_group_invite_token(UUID) TO authenticated;
