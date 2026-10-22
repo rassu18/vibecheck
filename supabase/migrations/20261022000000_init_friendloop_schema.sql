@@ -238,7 +238,7 @@ CREATE OR REPLACE FUNCTION public.create_group_secure(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, extensions, public
+SET search_path = pg_catalog, public
 AS $$
 DECLARE
     v_user_id UUID;
@@ -402,7 +402,7 @@ CREATE OR REPLACE FUNCTION public.rotate_group_invite_token(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, extensions, public
+SET search_path = pg_catalog, public
 AS $$
 DECLARE
     v_user_id UUID;

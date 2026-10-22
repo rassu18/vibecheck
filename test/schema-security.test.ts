@@ -116,8 +116,26 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
         const match = migrationSql.match(fnBlockRegex);
         expect(match, `Function ${fn} should exist`).not.toBeNull();
         expect(match![0]).toContain('SECURITY DEFINER');
-        expect(match![0]).toMatch(/SET search_path = pg_catalog/);
+        
+        if (fn === 'generate_secure_token') {
+          expect(match![0]).toMatch(/SET search_path = pg_catalog, extensions, public/);
+        } else {
+          expect(match![0]).toMatch(/SET search_path = pg_catalog, public/);
+        }
       }
+    });
+
+    it('restricts UPDATE grants to safe columns only for profiles and groups', () => {
+      expect(migrationSql).toMatch(
+        /GRANT UPDATE \(display_name, avatar_key, updated_at\) ON TABLE public\.profiles TO authenticated;/
+      );
+      expect(migrationSql).toMatch(
+        /GRANT UPDATE \(name, status, invite_enabled, updated_at\), DELETE ON TABLE public\.groups TO authenticated;/
+      );
+      // Disallow updating immutable fields
+      expect(migrationSql).not.toMatch(/GRANT UPDATE.*\(.*creator_id.*\).*ON TABLE public\.groups/i);
+      expect(migrationSql).not.toMatch(/GRANT UPDATE.*\(.*invite_token.*\).*ON TABLE public\.groups/i);
+      expect(migrationSql).not.toMatch(/GRANT UPDATE.*\(.*is_anonymous.*\).*ON TABLE public\.profiles/i);
     });
   });
 
