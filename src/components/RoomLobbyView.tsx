@@ -17,9 +17,16 @@ import {
   Archive,
   Loader2,
   LogOut,
+  Trophy,
 } from "lucide-react";
 import { useProfile } from "@/lib/hooks/useProfile";
 import { useRoomLobby } from "@/lib/hooks/useRoomLobby";
+import { useGameRound } from "@/lib/hooks/useGameRound";
+import { StartGameCard } from "@/components/game/StartGameCard";
+import { DilemmaQuestionCard } from "@/components/game/DilemmaQuestionCard";
+import { VoteProgressBar } from "@/components/game/VoteProgressBar";
+import { PlayerVotingGrid } from "@/components/game/PlayerVotingGrid";
+import { RoundResultsCard } from "@/components/game/RoundResultsCard";
 import {
   ProfileSetupModal,
   AVATAR_METAS,
@@ -50,6 +57,38 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
     isLeaving,
     leaveError,
   } = useRoomLobby(groupId, user, isAuthLoading);
+
+  const {
+    hasActiveGame,
+    round,
+    roundStatus,
+    question,
+    participants: gameParticipants,
+    myVoteTargetId,
+    hasVoted,
+    results,
+    winners,
+    voteCount,
+    totalEligibleVoters,
+    isRefreshing: isGameRefreshing,
+    isStartingRound,
+    isSubmittingVote,
+    isRevealingResults,
+    actionError: gameActionError,
+    refreshGameState,
+    startRound,
+    submitVote,
+    revealResults,
+    clearActionError,
+  } = useGameRound(groupId, user, isAuthLoading, {
+    enabled: status === "active",
+  });
+
+  const isAnyRefreshing = isRefreshing || isGameRefreshing;
+
+  const handleRefreshAll = async () => {
+    await Promise.all([refreshLobby(), refreshGameState()]);
+  };
 
   const [copySuccess, setCopySuccess] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -333,13 +372,13 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
                 {/* Refresh Action */}
                 <button
                   type="button"
-                  onClick={() => refreshLobby()}
-                  disabled={isRefreshing}
+                  onClick={handleRefreshAll}
+                  disabled={isAnyRefreshing}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-zinc-300 bg-[#1E2337] border border-[#2B3252] hover:text-white hover:bg-[#252C45] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5376] cursor-pointer disabled:opacity-50 shrink-0"
                   aria-label="Refresh lobby"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-[#FF5376]" : ""}`} />
-                  <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
+                  <RefreshCw className={`w-3.5 h-3.5 ${isAnyRefreshing ? "animate-spin text-[#FF5376]" : ""}`} />
+                  <span>{isAnyRefreshing ? "Refreshing..." : "Refresh"}</span>
                 </button>
               </div>
             </div>
@@ -487,16 +526,133 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
             </div>
           </div>
 
-          {/* Milestone 4 Foundation Information Card */}
-          <div className="p-4 rounded-xl bg-[#111422] border border-[#1E2337] text-xs text-zinc-400 flex items-start gap-3">
-            <Sparkles className="w-4 h-4 text-[#FF5376] shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p className="font-semibold text-zinc-200">Lobby Ready</p>
-              <p className="leading-relaxed">
-                You are in the verified Milestone 4 game lobby. Dilemma cards, secret locked voting, and viral recaps will activate in upcoming milestones.
-              </p>
+          {/* Gameplay Section */}
+          {(!hasActiveGame || roundStatus === "idle") && (
+            <>
+              {isCreator ? (
+                <StartGameCard
+                  isCreator={isCreator}
+                  eligiblePlayerCount={members.length}
+                  isStartingRound={isStartingRound}
+                  actionError={gameActionError}
+                  onStartRound={(cat) => startRound(cat)}
+                  onClearError={clearActionError}
+                />
+              ) : (
+                <div
+                  data-testid="waiting-for-game-start"
+                  className="p-4 rounded-xl bg-[#111422] border border-[#1E2337] text-xs text-zinc-400 flex items-start gap-3"
+                >
+                  <Sparkles className="w-4 h-4 text-[#FF5376] shrink-0 mt-0.5 animate-pulse" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-zinc-200">Lobby Ready</p>
+                    <p className="leading-relaxed">
+                      Waiting for the room host to start the first round of Most Likely To!
+                    </p>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {hasActiveGame && roundStatus === "voting" && question && round && (
+            <div data-testid="active-voting-section" className="space-y-4">
+              <DilemmaQuestionCard
+                prompt={question.prompt}
+                category={question.category}
+                roundNumber={round.round_number}
+                tone={question.tone}
+              />
+
+              <VoteProgressBar
+                voteCount={voteCount}
+                totalEligibleVoters={totalEligibleVoters || members.length}
+              />
+
+              <PlayerVotingGrid
+                participants={
+                  gameParticipants.length > 0
+                    ? gameParticipants
+                    : members.map((m) => ({
+                        user_id: m.user_id,
+                        display_name: m.display_name,
+                        avatar_key: m.avatar_key,
+                        role: m.role,
+                        is_current_user: m.is_current_user,
+                        has_voted: false,
+                      }))
+                }
+                myVoteTargetId={myVoteTargetId}
+                hasVoted={hasVoted}
+                isSubmittingVote={isSubmittingVote}
+                actionError={gameActionError}
+                onSubmitVote={(targetId) => submitVote(targetId)}
+              />
+
+              {/* Host Reveal Control */}
+              {isCreator && (
+                <div
+                  data-testid="host-reveal-controls"
+                  className="p-4 rounded-xl bg-[#0D0F17] border border-[#23283E] flex flex-col sm:flex-row items-center justify-between gap-3"
+                >
+                  <div>
+                    <span className="text-xs font-bold text-white block">
+                      Host Controls
+                    </span>
+                    <span className="text-[11px] text-zinc-400">
+                      {voteCount >= (totalEligibleVoters || members.length)
+                        ? "All votes are locked in! You can reveal results now."
+                        : "Reveal whenever your group is ready to see the answers."}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => revealResults()}
+                    disabled={isRevealingResults}
+                    data-testid="reveal-results-button"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 transition-all cursor-pointer shadow-md disabled:opacity-50 shrink-0 w-full sm:w-auto"
+                  >
+                    {isRevealingResults ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Revealing...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Trophy className="w-3.5 h-3.5" />
+                        <span>Reveal Results</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
+          )}
+
+          {hasActiveGame &&
+            (roundStatus === "revealed" || roundStatus === "completed") &&
+            round &&
+            question && (
+              <div data-testid="results-section" className="space-y-4">
+                <DilemmaQuestionCard
+                  prompt={question.prompt}
+                  category={question.category}
+                  roundNumber={round.round_number}
+                  tone={question.tone}
+                />
+
+                <RoundResultsCard
+                  isCreator={isCreator}
+                  results={results}
+                  winners={winners}
+                  totalVotes={voteCount}
+                  isStartingRound={isStartingRound}
+                  actionError={gameActionError}
+                  onNextRound={(cat) => startRound(cat)}
+                />
+              </div>
+            )}
 
           {/* Actionable Leave Error Banner */}
           {leaveError && (

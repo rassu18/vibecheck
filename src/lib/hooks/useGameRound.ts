@@ -74,8 +74,10 @@ export interface UseGameRoundReturn {
 export function useGameRound(
   groupId: string,
   user: User | null,
-  isAuthLoading: boolean
+  isAuthLoading: boolean,
+  options?: { enabled?: boolean }
 ): UseGameRoundReturn {
+  const enabled = options?.enabled ?? true;
   const [supabase] = useState(() => createClient());
 
   const isInvalidUuid = !groupId || !UUID_REGEX.test(groupId);
@@ -126,7 +128,7 @@ export function useGameRound(
 
   // Authoritative state fetcher
   const fetchGameState = useCallback(async () => {
-    if (isInvalidUuid || isAuthLoading || !user) return;
+    if (!enabled || isInvalidUuid || isAuthLoading || !user) return;
 
     const requestId = ++requestIdRef.current;
 
@@ -161,7 +163,7 @@ export function useGameRound(
         setIsRefreshing(false);
       }
     }
-  }, [groupId, user, isAuthLoading, isInvalidUuid, supabase]);
+  }, [enabled, groupId, user, isAuthLoading, isInvalidUuid, supabase]);
 
   // Initial load effect
   useEffect(() => {
@@ -169,7 +171,7 @@ export function useGameRound(
     let isCancelled = false;
 
     const load = async () => {
-      if (!isCancelled && !isInvalidUuid && !isAuthLoading && user) {
+      if (!isCancelled && enabled && !isInvalidUuid && !isAuthLoading && user) {
         await fetchGameState();
       }
     };
@@ -179,7 +181,7 @@ export function useGameRound(
       isMountedRef.current = false;
       isCancelled = true;
     };
-  }, [fetchGameState, isInvalidUuid, isAuthLoading, user]);
+  }, [enabled, fetchGameState, isInvalidUuid, isAuthLoading, user]);
 
   const refreshGameState = useCallback(async () => {
     setIsRefreshing(true);
@@ -413,7 +415,7 @@ export function useGameRound(
   // Subscribes strictly to game_rounds and games; NEVER round_votes.
   // --------------------------------------------------------------------------
   useEffect(() => {
-    if (isInvalidUuid || isAuthLoading || !user || !hasLoaded) {
+    if (!enabled || isInvalidUuid || isAuthLoading || !user || !hasLoaded) {
       return;
     }
 
@@ -477,7 +479,7 @@ export function useGameRound(
       }
       void supabase.removeChannel(channel);
     };
-  }, [groupId, user, isAuthLoading, isInvalidUuid, hasLoaded, supabase, fetchGameState]);
+  }, [enabled, groupId, user, isAuthLoading, isInvalidUuid, hasLoaded, supabase, fetchGameState]);
 
   // --------------------------------------------------------------------------
   // Derived State

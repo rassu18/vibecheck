@@ -94,7 +94,15 @@ describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
     mockUpdateProfile = vi.fn().mockResolvedValue(mockUserProfile);
     mockRefreshProfile = vi.fn().mockResolvedValue(mockUserProfile);
 
-    mockRpc = vi.fn();
+    mockRpc = vi.fn().mockImplementation((fn: string) => {
+      if (fn === "get_room_game_state") {
+        return Promise.resolve({
+          data: { has_active_game: false, group_id: validGroupId },
+          error: null,
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    });
     mockFrom = vi.fn();
 
     activeOnCallback = null;
@@ -108,13 +116,21 @@ describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
       subscribe: mockChannelSubscribe,
     };
 
-    mockChannelOn.mockImplementation((type: string, filter: unknown, callback: (payload: unknown) => void) => {
-      activeOnCallback = callback;
-      return mockChannelObj;
-    });
+    mockChannelOn.mockImplementation(
+      (type: string, filter: { table?: string } | undefined, callback: (payload: unknown) => void) => {
+        if (!filter?.table || filter.table === "group_members") {
+          activeOnCallback = callback;
+        }
+        return mockChannelObj;
+      }
+    );
 
     mockChannelSubscribe.mockImplementation((callback: (status: string) => void) => {
-      activeStatusCallback = callback;
+      const prev = activeStatusCallback;
+      activeStatusCallback = (status: string) => {
+        if (prev) prev(status);
+        callback(status);
+      };
       if (typeof callback === "function") {
         callback("SUBSCRIBED");
       }
@@ -327,9 +343,20 @@ describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
     });
 
     it("allows room creator to rotate the invite token using RPC", async () => {
-      mockRpc.mockResolvedValueOnce({
-        data: { group_id: validGroupId, new_invite_token: "rotatedToken99" },
-        error: null,
+      mockRpc.mockImplementation((fn: string) => {
+        if (fn === "rotate_group_invite_token") {
+          return Promise.resolve({
+            data: { group_id: validGroupId, new_invite_token: "rotatedToken99" },
+            error: null,
+          });
+        }
+        if (fn === "get_room_game_state") {
+          return Promise.resolve({
+            data: { has_active_game: false, group_id: validGroupId },
+            error: null,
+          });
+        }
+        return Promise.resolve({ data: null, error: null });
       });
 
       render(<RoomLobbyView groupId={validGroupId} />);
@@ -686,8 +713,14 @@ describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
 
     it("5. SUBSCRIBED callback triggers catch-up refresh on connection or reconnection", async () => {
       // Don't auto-fire SUBSCRIBED on subscribe call
+      const statusCallbacks: Array<(status: string) => void> = [];
       mockChannelSubscribe.mockImplementation((callback: (status: string) => void) => {
-        activeStatusCallback = callback;
+        statusCallbacks.push(callback);
+        activeStatusCallback = (status: string) => {
+          for (const cb of statusCallbacks) {
+            cb(status);
+          }
+        };
         return { on: mockChannelOn, subscribe: mockChannelSubscribe };
       });
 
