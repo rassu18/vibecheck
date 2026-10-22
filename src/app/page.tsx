@@ -21,6 +21,12 @@ export default function Home() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/join"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#1C2136] text-zinc-300 border border-[#2B3252] hover:border-zinc-500 hover:text-white transition-colors"
+            >
+              <span>Join Room</span>
+            </Link>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#1C2136] text-zinc-300 border border-[#2B3252] shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
               <span className="hidden min-[380px]:inline">Milestone 1 Foundation</span>

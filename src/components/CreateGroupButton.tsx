@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { Sparkles, ArrowRight, Edit3 } from "lucide-react";
 import { useProfile } from "@/lib/hooks/useProfile";
 import {
@@ -123,6 +124,17 @@ export function CreateGroupButton() {
         <span className="inline-block w-2 h-2 rounded-full bg-[#10B981] animate-pulse shrink-0" />
         <span>Preview Mode • Group creation activates in Milestone 2</span>
       </div>
+
+      {/* Direct Link to Join Group Flow */}
+      <Link
+        href="/join"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition-colors py-1.5 px-3 rounded-lg hover:bg-[#1E2337] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FF5376] cursor-pointer"
+      >
+        <span>Have an invite token?</span>
+        <span className="text-[#FF5376] underline underline-offset-2 hover:text-[#ff7492]">
+          Join a Group →
+        </span>
+      </Link>
 
       {/* Guest Profile Onboarding & Edit Modal */}
       <ProfileSetupModal
