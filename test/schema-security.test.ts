@@ -294,11 +294,52 @@ describe('Supabase Schema & Security Invariant Static Analysis', () => {
       expect(verifySql).toContain('[Check 9 Passed - Catalog]');
     });
 
-    it('documents live integration tests for RLS client session and auth signup trigger in manual_integration_tests.sql', () => {
-      expect(manualSql).toContain('INTEGRATION TEST 1: Live Question Library RLS Enforcement');
-      expect(manualSql).toContain('INTEGRATION TEST 2: Live Auth Trigger Signup Metadata Sanitization');
-      expect(manualSql).toContain('DELETE FROM public.question_library');
-      expect(manualSql).toContain('DELETE FROM auth.users');
+    it('enforces separated sequential fixture lifecycle (Phase 1A Setup -> Phase 1B Client Query -> Phase 1C Cleanup)', () => {
+      expect(manualSql).toContain('Phase 1A: Admin Fixture Setup');
+      expect(manualSql).toContain('Phase 1B: Authenticated Client Query & Assertions');
+      expect(manualSql).toContain('Phase 1C: Admin Fixture Cleanup');
+
+      const indexSetup = manualSql.indexOf('Phase 1A: Admin Fixture Setup');
+      const indexClient = manualSql.indexOf('Phase 1B: Authenticated Client Query & Assertions');
+      const indexCleanup = manualSql.indexOf('Phase 1C: Admin Fixture Cleanup');
+
+      // Assert strict sequence: Setup precedes Client, Client precedes Cleanup
+      expect(indexSetup).toBeGreaterThan(-1);
+      expect(indexClient).toBeGreaterThan(indexSetup);
+      expect(indexCleanup).toBeGreaterThan(indexClient);
+
+      // Assert that cleanup does NOT precede client assertions
+      const insertIdx = manualSql.indexOf('INSERT INTO public.question_library');
+      const cleanupIdx = manualSql.indexOf('DELETE FROM public.question_library', indexCleanup);
+      expect(insertIdx).toBeGreaterThan(-1);
+      expect(cleanupIdx).toBeGreaterThan(indexClient);
+
+      // Assert that Phase 1A does NOT use ON CONFLICT DO NOTHING to silently reuse stale fixtures
+      const phase1aBlock = manualSql.slice(indexSetup, indexClient);
+      expect(phase1aBlock).not.toContain('ON CONFLICT (id) DO NOTHING');
+
+      // Assert expected client result: exactly 1 visible approved-and-active fixture
+      expect(manualSql).toMatch(/data\.length must be EXACTLY 1/i);
+      expect(manualSql).toMatch(/Fixture '\.\.\.0002' \(pending_review\) must be ABSENT/i);
+      expect(manualSql).toMatch(/Fixture '\.\.\.0003' \(is_active = false\) must be ABSENT/i);
+
+      // Assert explicit instruction not to execute the whole file at once
+      expect(manualSql).toMatch(/Do NOT run this entire file in a single execution/i);
+    });
+
+    it('configures client signup flow as recommended staging test and local direct insert as opt-in only', () => {
+      expect(manualSql).toContain('Phase 2A: Client Signup Flow (RECOMMENDED for Staging / Development Projects)');
+      expect(manualSql).toContain('Phase 2B: Direct SQL Simulation (LOCAL DOCKER / CLI SANDBOX ONLY)');
+
+      // Does not rely on database-name checks as false safety proofs
+      expect(manualSql).not.toContain("current_database() LIKE '%test%'");
+      expect(manualSql).not.toContain("current_database() LIKE '%local%'");
+      expect(manualSql).toMatch(/v_enable_local_sandbox_insert CONSTANT BOOLEAN := false;/);
+
+      // Validates client signup assertions & cleanup
+      expect(manualSql).toContain('auth.signUp');
+      expect(manualSql).toContain('deleteUser');
+      expect(manualSql).toMatch(/NEVER run against production databases or use production user accounts or data/i);
     });
   });
 });

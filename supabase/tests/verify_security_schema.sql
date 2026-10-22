@@ -324,7 +324,7 @@ BEGIN
         RAISE EXCEPTION '[Catalog Check Failed] question_library_select_approved policy definition does not enforce approved review_status and is_active';
     END IF;
     RAISE NOTICE '✓ [Check 7 Passed - Catalog] question_library_select_approved RLS policy verified in pg_policies.';
-    RAISE NOTICE 'ℹ [Check 7 Note] Live client-session RLS query verification requires an active authenticated JWT session; see manual_integration_tests.sql for the end-to-end integration test.';
+    RAISE NOTICE 'ℹ [Check 7 Note] Live client-session RLS query verification requires an active authenticated JWT session; see manual_integration_tests.sql (Phase 1A-1C) for the end-to-end integration test.';
 
     -- ========================================================================
     -- 8. [Catalog & Expression Logic Check] AUTH TRIGGER REGISTRATION & SANITIZATION LOGIC
@@ -356,7 +356,7 @@ BEGIN
         RAISE EXCEPTION '[Expression Logic Check Failed] Malicious avatar key regex check failed';
     END IF;
     RAISE NOTICE '✓ [Check 8 Passed - Catalog & Expression Logic] on_auth_user_created trigger registration on auth.users and sanitization expressions verified.';
-    RAISE NOTICE 'ℹ [Check 8 Note] End-to-end signup trigger verification (inserting into auth.users and verifying profile row) is documented in manual_integration_tests.sql.';
+    RAISE NOTICE 'ℹ [Check 8 Note] End-to-end signup trigger verification (inserting into auth.users and verifying profile row) is documented in manual_integration_tests.sql (Phase 2A/2B).';
 
     -- ========================================================================
     -- 9. [Catalog Check] CRYPTOGRAPHIC EXTENSION RESOLUTION VERIFICATION
