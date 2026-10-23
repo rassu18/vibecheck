@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Crown, Trophy, Play, Loader2, AlertCircle, Sparkles } from "lucide-react";
+import { Crown, Trophy, Play, Loader2, AlertCircle, Sparkles, LogOut } from "lucide-react";
 import type {
   QuestionCategory,
   RoundVoteTally,
@@ -21,6 +21,8 @@ export interface RoundResultsCardProps {
   onNextRound: (
     category?: QuestionCategory | 'all'
   ) => Promise<{ success: boolean; error?: string }>;
+  onEndGame?: () => void;
+  isEndingGame?: boolean;
 }
 
 export function RoundResultsCard({
@@ -31,6 +33,8 @@ export function RoundResultsCard({
   isStartingRound,
   actionError,
   onNextRound,
+  onEndGame,
+  isEndingGame = false,
 }: RoundResultsCardProps) {
   const [selectedCategory, setSelectedCategory] = useState<QuestionCategory | 'all'>("all");
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
@@ -236,25 +240,40 @@ export function RoundResultsCard({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleNextRound}
-            disabled={isStartingRound}
-            data-testid="next-round-button"
-            className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all cursor-pointer shadow-lg shadow-indigo-950/40 disabled:opacity-50"
-          >
-            {isStartingRound ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Starting Next Round...</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-4 h-4 fill-white" />
-                <span>Next Dilemma Card</span>
-              </>
+          <div className="flex flex-col sm:flex-row items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleNextRound}
+              disabled={isStartingRound || isEndingGame}
+              data-testid="next-round-button"
+              className="flex-1 w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all cursor-pointer shadow-lg shadow-indigo-950/40 disabled:opacity-50"
+            >
+              {isStartingRound ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Starting Next Round...</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4 fill-white" />
+                  <span>Next Dilemma Card</span>
+                </>
+              )}
+            </button>
+
+            {onEndGame && (
+              <button
+                type="button"
+                onClick={onEndGame}
+                disabled={isStartingRound || isEndingGame}
+                data-testid="end-game-button"
+                className="w-full sm:w-auto flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold text-zinc-300 hover:text-white bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/60 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <LogOut className="w-4 h-4 text-zinc-400" />
+                <span>End Game</span>
+              </button>
             )}
-          </button>
+          </div>
         </div>
       ) : (
         <div

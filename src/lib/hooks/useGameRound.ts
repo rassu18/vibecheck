@@ -5,6 +5,7 @@ import type { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 import type {
   ActiveRoundState,
+  GameFinalResults,
   GameParticipantState,
   GetRoomGameStateResult,
   QuestionCategory,
@@ -39,6 +40,10 @@ export interface UseGameRoundReturn {
   isVotingComplete: boolean;
   unvotedCount: number;
 
+  // Final Results & Lifecycle State
+  finalResults: GameFinalResults | null;
+  isGameOver: boolean;
+
   // Status & Errors
   isLoading: boolean;
   isRefreshing: boolean;
@@ -47,6 +52,7 @@ export interface UseGameRoundReturn {
   isStartingRound: boolean;
   isSubmittingVote: boolean;
   isRevealingResults: boolean;
+  isEndingGame: boolean;
   realtimeStatus: GameRealtimeStatus;
 
   // Actions
@@ -58,6 +64,7 @@ export interface UseGameRoundReturn {
     targetUserId: string
   ) => Promise<{ success: boolean; error?: string }>;
   revealResults: () => Promise<{ success: boolean; error?: string }>;
+  endGame: () => Promise<{ success: boolean; error?: string }>;
   clearActionError: () => void;
 }
 
@@ -94,6 +101,7 @@ export function useGameRound(
   const [isStartingRound, setIsStartingRound] = useState(false);
   const [isSubmittingVote, setIsSubmittingVote] = useState(false);
   const [isRevealingResults, setIsRevealingResults] = useState(false);
+  const [isEndingGame, setIsEndingGame] = useState(false);
 
   // Round-scoped optimistic vote tracking for immediate feedback upon successful vote RPC
   const [optimisticVote, setOptimisticVote] = useState<{
@@ -112,6 +120,7 @@ export function useGameRound(
     setIsStartingRound(false);
     setIsSubmittingVote(false);
     setIsRevealingResults(false);
+    setIsEndingGame(false);
     setOptimisticVote(null);
   }
 
@@ -421,6 +430,63 @@ export function useGameRound(
   }, [user, isInvalidUuid, isRevealingResults, supabase, fetchGameState]);
 
   // --------------------------------------------------------------------------
+  // Action 4: endGame (Explicit Host Termination)
+  // --------------------------------------------------------------------------
+  const endGame = useCallback(async (): Promise<{
+    success: boolean;
+    error?: string;
+  }> => {
+    if (!user || isInvalidUuid) {
+      const err = 'Authentication required to end the game.';
+      setActionError(err);
+      return { success: false, error: err };
+    }
+
+    if (isEndingGame) {
+      return {
+        success: false,
+        error: 'An end game request is already in progress.',
+      };
+    }
+
+    setIsEndingGame(true);
+    setActionError(null);
+
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('end_game', {
+        p_group_id: groupId,
+      });
+
+      if (rpcErr) {
+        throw new Error(rpcErr.message || 'Failed to end the game.');
+      }
+
+      if (data && data.success) {
+        if (isMountedRef.current) {
+          setOptimisticVote(null);
+        }
+        await fetchGameState();
+        return { success: true };
+      }
+
+      throw new Error('Unexpected response received from server.');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to end the game. Please try again.';
+      if (isMountedRef.current) {
+        setActionError(msg);
+      }
+      return { success: false, error: msg };
+    } finally {
+      if (isMountedRef.current) {
+        setIsEndingGame(false);
+      }
+    }
+  }, [user, isInvalidUuid, isEndingGame, groupId, supabase, fetchGameState]);
+
+  // --------------------------------------------------------------------------
   // Realtime Subscription (Event-as-Signal on safe tables)
   // Subscribes strictly to game_rounds and games; NEVER round_votes.
   // --------------------------------------------------------------------------
@@ -496,11 +562,19 @@ export function useGameRound(
   // --------------------------------------------------------------------------
   const hasActiveGame = Boolean(gameState && gameState.has_active_game);
   const gameId =
-    gameState && gameState.has_active_game ? gameState.game_id : null;
-  const isCreator =
-    gameState && gameState.has_active_game ? gameState.is_creator : false;
+    gameState && gameState.has_active_game
+      ? gameState.game_id
+      : gameState && !gameState.has_active_game && gameState.game_id
+      ? gameState.game_id
+      : null;
+  const isCreator = gameState ? Boolean(gameState.is_creator) : false;
   const activeRound =
     gameState && gameState.has_active_game ? gameState.round : null;
+  const finalResults =
+    gameState && !gameState.has_active_game && gameState.final_results
+      ? gameState.final_results
+      : null;
+  const isGameOver = Boolean(!hasActiveGame && finalResults);
 
   // Synchronize current round ref for callbacks
   useEffect(() => {
@@ -522,6 +596,8 @@ export function useGameRound(
   let roundStatus: GameRoundLifecycleStatus = 'idle';
   if (activeRound) {
     roundStatus = activeRound.status;
+  } else if (isGameOver) {
+    roundStatus = 'completed';
   }
 
   const question = activeRound ? activeRound.question : null;
@@ -576,6 +652,8 @@ export function useGameRound(
     totalEligibleVoters,
     isVotingComplete,
     unvotedCount,
+    finalResults,
+    isGameOver,
     isLoading,
     isRefreshing,
     error,
@@ -583,11 +661,13 @@ export function useGameRound(
     isStartingRound,
     isSubmittingVote,
     isRevealingResults,
+    isEndingGame,
     realtimeStatus,
     refreshGameState,
     startRound,
     submitVote,
     revealResults,
+    endGame,
     clearActionError,
   };
 }

@@ -48,19 +48,30 @@ export type QuestionCategory =
 
 export type QuestionTone = 'playful' | 'absurd' | 'lighthearted' | 'thoughtful';
 
-export interface StartGameRoundResult {
-  game_id: string;
-  round_id: string;
-  round_number: number;
-  category: QuestionCategory;
-  status: 'voting';
-  question: {
-    id: string;
-    prompt: string;
-    category: QuestionCategory;
-    tone: QuestionTone;
-  };
-}
+export type StartGameRoundResult =
+  | {
+      game_id: string;
+      round_id: string;
+      round_number: number;
+      category: QuestionCategory;
+      status: 'voting';
+      question: {
+        id: string;
+        prompt: string;
+        category: QuestionCategory;
+        tone: QuestionTone;
+      };
+      game_completed?: false;
+    }
+  | {
+      game_id: string;
+      status: 'completed';
+      has_active_game: false;
+      game_completed: true;
+      reason: 'pool_exhausted';
+      message: string;
+      round_id?: never;
+    };
 
 export interface SubmitRoundVoteResult {
   success: true;
@@ -128,16 +139,64 @@ export interface ActiveRoundState {
   winners: RoundWinner[];
 }
 
+export interface FinalRoundSummary {
+  round_id: string;
+  round_number: number;
+  category: QuestionCategory;
+  revealed_at: string;
+  vote_count: number;
+  question: {
+    id: string;
+    prompt: string;
+    category: QuestionCategory;
+    tone: QuestionTone;
+  };
+  results: RoundVoteTally[];
+  winners: RoundWinner[];
+}
+
+export interface FinalTopWinner {
+  user_id: string;
+  display_name: string;
+  avatar_key: string;
+  rounds_won: number;
+}
+
+export interface GameFinalResults {
+  game_id: string;
+  status: 'completed' | 'abandoned';
+  reason: 'pool_exhausted' | 'host_ended';
+  total_rounds: number;
+  completed_rounds: FinalRoundSummary[];
+  overall_summary: {
+    total_questions_played: number;
+    top_winners: FinalTopWinner[];
+  };
+}
+
+export interface EndGameResult {
+  success: boolean;
+  game_id?: string;
+  status?: 'completed' | 'abandoned';
+  reason?: 'host_ended';
+  already_ended?: boolean;
+  message?: string;
+}
+
 export type GetRoomGameStateResult =
   | {
       has_active_game: false;
       group_id: string;
+      game_id?: string;
+      is_creator?: boolean;
+      final_results?: GameFinalResults | null;
     }
   | {
       has_active_game: true;
       game_id: string;
       is_creator: boolean;
       round: ActiveRoundState | null;
+      final_results?: null;
     };
 
 export type Database = {
@@ -525,6 +584,12 @@ export type Database = {
           p_group_id: string;
         };
         Returns: GetRoomGameStateResult;
+      };
+      end_game: {
+        Args: {
+          p_group_id: string;
+        };
+        Returns: EndGameResult;
       };
     };
   };

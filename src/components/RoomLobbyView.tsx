@@ -18,6 +18,7 @@ import {
   Loader2,
   LogOut,
   Trophy,
+  AlertTriangle,
 } from "lucide-react";
 import { useProfile } from "@/lib/hooks/useProfile";
 import { useRoomLobby } from "@/lib/hooks/useRoomLobby";
@@ -27,6 +28,7 @@ import { DilemmaQuestionCard } from "@/components/game/DilemmaQuestionCard";
 import { VoteProgressBar } from "@/components/game/VoteProgressBar";
 import { PlayerVotingGrid } from "@/components/game/PlayerVotingGrid";
 import { RoundResultsCard } from "@/components/game/RoundResultsCard";
+import { FinalResultsCard } from "@/components/game/FinalResultsCard";
 import {
   ProfileSetupModal,
   AVATAR_METAS,
@@ -72,15 +74,19 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
     totalEligibleVoters,
     isVotingComplete,
     unvotedCount,
+    finalResults,
+    isGameOver,
     isRefreshing: isGameRefreshing,
     isStartingRound,
     isSubmittingVote,
     isRevealingResults,
+    isEndingGame,
     actionError: gameActionError,
     refreshGameState,
     startRound,
     submitVote,
     revealResults,
+    endGame,
     clearActionError,
   } = useGameRound(groupId, user, isAuthLoading, {
     enabled: status === "active",
@@ -95,6 +101,7 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
   const [copySuccess, setCopySuccess] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isEndGameModalOpen, setIsEndGameModalOpen] = useState(false);
 
   // Clear copy feedback if access or active status is lost
   const [prevStatus, setPrevStatus] = useState(status);
@@ -146,6 +153,13 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
     }
 
     router.push(destination);
+  };
+
+  const handleConfirmEndGame = async () => {
+    const res = await endGame();
+    if (res.success) {
+      setIsEndGameModalOpen(false);
+    }
   };
 
   return (
@@ -407,7 +421,7 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
 
                   return (
                     <div
-                      key={member.id}
+                      key={member.id || member.user_id}
                       data-testid={`member-card-${member.user_id}`}
                       className={`flex items-center justify-between p-3 rounded-xl border transition-all ${
                         member.is_current_user
@@ -529,7 +543,15 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
           </div>
 
           {/* Gameplay Section */}
-          {(!hasActiveGame || roundStatus === "idle") && (
+          {isGameOver && finalResults ? (
+            <FinalResultsCard
+              finalResults={finalResults}
+              isCreator={isCreator}
+              isStartingRound={isStartingRound}
+              actionError={gameActionError}
+              onStartNewGame={(cat) => startRound(cat)}
+            />
+          ) : (!hasActiveGame || roundStatus === "idle") ? (
             <>
               {isCreator ? (
                 <StartGameCard
@@ -555,9 +577,7 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
                 </div>
               )}
             </>
-          )}
-
-          {hasActiveGame && roundStatus === "voting" && question && round && (
+          ) : hasActiveGame && roundStatus === "voting" && question && round ? (
             <div data-testid="active-voting-section" className="space-y-4">
               <DilemmaQuestionCard
                 prompt={question.prompt}
@@ -592,7 +612,7 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
                 onSubmitVote={(targetId) => submitVote(targetId)}
               />
 
-              {/* Host Reveal Control */}
+              {/* Host Reveal & End Controls */}
               {isCreator && (
                 <div
                   data-testid="host-reveal-controls"
@@ -611,34 +631,45 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => revealResults()}
-                    disabled={isRevealingResults || !isVotingComplete}
-                    data-testid="reveal-results-button"
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 transition-all cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed shrink-0 w-full sm:w-auto"
-                  >
-                    {isRevealingResults ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Revealing...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Trophy className="w-3.5 h-3.5" />
-                        <span>Reveal Results</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <button
+                      type="button"
+                      onClick={() => setIsEndGameModalOpen(true)}
+                      disabled={isEndingGame || isRevealingResults}
+                      data-testid="end-game-button"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/60 transition-all cursor-pointer disabled:opacity-50 shrink-0 w-full sm:w-auto"
+                    >
+                      <LogOut className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>End Game</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => revealResults()}
+                      disabled={isRevealingResults || !isVotingComplete || isEndingGame}
+                      data-testid="reveal-results-button"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 transition-all cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed shrink-0 w-full sm:w-auto"
+                    >
+                      {isRevealingResults ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Revealing...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Trophy className="w-3.5 h-3.5" />
+                          <span>Reveal Results</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
-          )}
-
-          {hasActiveGame &&
+          ) : hasActiveGame &&
             (roundStatus === "revealed" || roundStatus === "completed") &&
             round &&
-            question && (
+            question ? (
               <div data-testid="results-section" className="space-y-4">
                 <DilemmaQuestionCard
                   prompt={question.prompt}
@@ -655,9 +686,11 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
                   isStartingRound={isStartingRound}
                   actionError={gameActionError}
                   onNextRound={(cat) => startRound(cat)}
+                  onEndGame={() => setIsEndGameModalOpen(true)}
+                  isEndingGame={isEndingGame}
                 />
               </div>
-            )}
+            ) : null}
 
           {/* Actionable Leave Error Banner */}
           {leaveError && (
@@ -709,6 +742,81 @@ export function RoomLobbyView({ groupId }: RoomLobbyViewProps) {
         initializeGuest={initializeGuest}
         updateProfile={updateProfile}
       />
+
+      {/* Host End Game Confirmation Modal */}
+      {isEndGameModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="end-game-title"
+          data-testid="end-game-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
+        >
+          <div className="w-full max-w-md p-6 rounded-2xl bg-[#141726] border border-[#2B3252] shadow-2xl space-y-4 text-left">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 id="end-game-title" className="text-base font-bold text-white">
+                  End Game Session?
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  This will conclude the current game and display final standings.
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-zinc-300 leading-relaxed bg-[#0D0F17] p-3 rounded-xl border border-[#1E2337]">
+              {roundStatus === "voting"
+                ? "Ending now will cancel the current round in voting without revealing individual votes. Only previously revealed rounds will count toward the final standings."
+                : "All revealed dilemma results will be summarized and champions crowned. You will be able to start a fresh game anytime."}
+            </p>
+
+            {gameActionError && (
+              <p role="alert" className="text-xs text-rose-400 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{gameActionError}</span>
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEndGameModalOpen(false);
+                  clearActionError();
+                }}
+                disabled={isEndingGame}
+                data-testid="cancel-end-game-button"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white bg-[#1E2337] border border-[#2B3252] hover:bg-[#252C45] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={handleConfirmEndGame}
+                disabled={isEndingGame}
+                data-testid="confirm-end-game-button"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 transition-colors shadow-md shadow-rose-950/40 cursor-pointer disabled:opacity-50"
+              >
+                {isEndingGame ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Ending Game...</span>
+                  </>
+                ) : (
+                  <>
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Yes, End Game</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
