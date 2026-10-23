@@ -97,7 +97,7 @@ describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
     mockRpc = vi.fn().mockImplementation((fn: string) => {
       if (fn === "get_room_game_state") {
         return Promise.resolve({
-          data: { has_active_game: false, group_id: validGroupId },
+          data: { has_active_game: false, group_id: validGroupId, is_creator: false },
           error: null,
         });
       }
@@ -352,7 +352,7 @@ describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
         }
         if (fn === "get_room_game_state") {
           return Promise.resolve({
-            data: { has_active_game: false, group_id: validGroupId },
+            data: { has_active_game: false, group_id: validGroupId, is_creator: false },
             error: null,
           });
         }

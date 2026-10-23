@@ -188,7 +188,7 @@ export type GetRoomGameStateResult =
       has_active_game: false;
       group_id: string;
       game_id?: string;
-      is_creator?: boolean;
+      is_creator: boolean;
       final_results?: GameFinalResults | null;
     }
   | {

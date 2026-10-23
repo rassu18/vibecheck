@@ -38,6 +38,7 @@ describe('useGameRound Hook (Milestone 5B)', () => {
   const mockNoActiveGameState: GetRoomGameStateResult = {
     has_active_game: false,
     group_id: validGroupId,
+    is_creator: false,
   };
 
   const mockVotingGameState: GetRoomGameStateResult = {
@@ -248,6 +249,33 @@ describe('useGameRound Hook (Milestone 5B)', () => {
       expect(result.current.results).toBeNull();
       expect(result.current.winners).toEqual([]);
       expect(result.current.voteCount).toBe(0);
+      expect(result.current.isCreator).toBe(false);
+    });
+
+    it('correctly sets isCreator to true in no-active-game response when user is room creator', async () => {
+      mockRpc.mockImplementation((fn: string) => {
+        if (fn === 'get_room_game_state') {
+          return Promise.resolve({
+            data: {
+              has_active_game: false,
+              group_id: validGroupId,
+              is_creator: true,
+              final_results: null,
+            },
+            error: null,
+          });
+        }
+        return Promise.resolve({ data: null, error: null });
+      });
+
+      const { result } = renderHook(() => useGameRound(validGroupId, mockUser, false));
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(result.current.hasActiveGame).toBe(false);
+      expect(result.current.isCreator).toBe(true);
     });
 
     it('loads active voting round and masks foreign vote targets', async () => {

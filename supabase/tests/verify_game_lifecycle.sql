@@ -6,6 +6,7 @@ DECLARE
     v_func_rec RECORD;
     v_func_count INT := 0;
     v_grant_count INT;
+    v_policy_qual TEXT;
 BEGIN
     RAISE NOTICE '====================================================================';
     RAISE NOTICE 'Starting Milestone 5F Game Lifecycle & Final Results Verification';
@@ -62,6 +63,26 @@ BEGIN
     END IF;
 
     RAISE NOTICE '✓ [Check 2 Passed] Execution grants are strictly revoked from anon/PUBLIC for all gameplay functions.';
+
+    -- 3. [Catalog Check] VERIFY round_votes_select_privacy POLICY REQUIRES revealed_at IS NOT NULL
+    SELECT pg_get_expr(polqual, polrelid) INTO v_policy_qual
+    FROM pg_policy
+    WHERE polname = 'round_votes_select_privacy'
+      AND polrelid = 'public.round_votes'::regclass;
+
+    IF v_policy_qual IS NULL THEN
+        RAISE EXCEPTION '[Catalog Check Failed] Policy round_votes_select_privacy not found on public.round_votes';
+    END IF;
+
+    IF v_policy_qual NOT LIKE '%revealed_at IS NOT NULL%' THEN
+        RAISE EXCEPTION '[Catalog Check Failed] Policy round_votes_select_privacy must require revealed_at IS NOT NULL, found: %', v_policy_qual;
+    END IF;
+
+    IF v_policy_qual LIKE '%status%revealed%completed%' THEN
+        RAISE EXCEPTION '[Catalog Check Failed] Policy round_votes_select_privacy must NOT rely on status IN (revealed, completed): %', v_policy_qual;
+    END IF;
+
+    RAISE NOTICE '✓ [Check 3 Passed] Policy round_votes_select_privacy correctly guards unrevealed votes via revealed_at IS NOT NULL.';
     RAISE NOTICE '====================================================================';
     RAISE NOTICE 'Milestone 5F Catalog Checks Passed Successfully.';
     RAISE NOTICE '====================================================================';

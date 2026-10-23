@@ -9,6 +9,9 @@
 --      leaking unrevealed votes.
 --   3. get_room_game_state: Extended to return authoritative final results and
 --      overall summary when games conclude, while strictly maintaining vote privacy.
+--   4. round_votes_select_privacy: Forward RLS policy repair ensuring other players'
+--      votes are exposed ONLY when revealed_at IS NOT NULL (never for unrevealed
+--      rounds cancelled or ended during voting).
 
 -- ============================================================================
 -- 1. RPC: start_game_round (Strict Deduplication & Pool Exhaustion)
@@ -355,6 +358,7 @@ BEGIN
             RETURN jsonb_build_object(
                 'has_active_game', false,
                 'group_id', p_group_id,
+                'is_creator', public.is_group_creator(p_group_id),
                 'final_results', NULL
             );
         END IF;
@@ -678,3 +682,35 @@ GRANT EXECUTE ON FUNCTION public.start_game_round(UUID, TEXT) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.get_room_game_state(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_room_game_state(UUID) TO authenticated;
+
+-- ============================================================================
+-- 4. RLS POLICY CORRECTION: round_votes_select_privacy
+-- Strict Vote Confidentiality: Other players' votes are visible ONLY after
+-- an authorized reveal transition (revealed_at IS NOT NULL).
+-- Rounds cancelled or concluded during voting (revealed_at IS NULL) must NEVER
+-- expose unrevealed votes, even if round status is 'completed'.
+--
+-- Invariants:
+--   - Room membership required: public.is_group_member(group_id).
+--   - Voter can ALWAYS read their own vote: voter_id = auth.uid().
+--   - Other players' votes ONLY visible when gr.revealed_at IS NOT NULL.
+--   - Explicitly avoids checking gr.status IN ('revealed', 'completed') to prevent
+--     leaking unrevealed votes from cancelled or early-ended rounds.
+-- ============================================================================
+DROP POLICY IF EXISTS "round_votes_select_privacy" ON public.round_votes;
+
+CREATE POLICY "round_votes_select_privacy"
+ON public.round_votes
+FOR SELECT
+TO authenticated
+USING (
+    public.is_group_member(group_id)
+    AND (
+        voter_id = auth.uid()
+        OR EXISTS (
+            SELECT 1 FROM public.game_rounds gr
+            WHERE gr.id = round_votes.round_id
+              AND gr.revealed_at IS NOT NULL
+        )
+    )
+);
