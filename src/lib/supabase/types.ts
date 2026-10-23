@@ -73,6 +73,8 @@ export interface RevealRoundResultsResult {
   round_id: string;
   status: 'revealed';
   already_revealed: boolean;
+  vote_count?: number;
+  eligible_voters?: number;
 }
 
 export interface GameParticipantState {

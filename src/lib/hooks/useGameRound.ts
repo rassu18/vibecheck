@@ -36,6 +36,8 @@ export interface UseGameRoundReturn {
   winners: RoundWinner[];
   voteCount: number;
   totalEligibleVoters: number;
+  isVotingComplete: boolean;
+  unvotedCount: number;
 
   // Status & Errors
   isLoading: boolean;
@@ -93,8 +95,11 @@ export function useGameRound(
   const [isSubmittingVote, setIsSubmittingVote] = useState(false);
   const [isRevealingResults, setIsRevealingResults] = useState(false);
 
-  // Optimistic vote selection tracking for immediate feedback upon successful vote RPC
-  const [optimisticVoteTargetId, setOptimisticVoteTargetId] = useState<string | null>(null);
+  // Round-scoped optimistic vote tracking for immediate feedback upon successful vote RPC
+  const [optimisticVote, setOptimisticVote] = useState<{
+    roundId: string;
+    targetUserId: string;
+  } | null>(null);
 
   // Reset local state when groupId route parameter changes
   const [prevGroupId, setPrevGroupId] = useState(groupId);
@@ -107,7 +112,7 @@ export function useGameRound(
     setIsStartingRound(false);
     setIsSubmittingVote(false);
     setIsRevealingResults(false);
-    setOptimisticVoteTargetId(null);
+    setOptimisticVote(null);
   }
 
   const [realtimeState, setRealtimeState] = useState<{
@@ -118,13 +123,6 @@ export function useGameRound(
   const isMountedRef = useRef(true);
   const requestIdRef = useRef(0);
   const currentRoundRef = useRef<ActiveRoundState | null>(null);
-
-  useEffect(() => {
-    currentRoundRef.current =
-      gameState && gameState.has_active_game && gameState.round
-        ? gameState.round
-        : null;
-  }, [gameState]);
 
   // Authoritative state fetcher
   const fetchGameState = useCallback(async () => {
@@ -229,6 +227,9 @@ export function useGameRound(
           throw new Error(rpcErr.message || 'Failed to start game round.');
         }
 
+        if (isMountedRef.current) {
+          setOptimisticVote(null);
+        }
         // Immediately refetch authoritative state
         await fetchGameState();
         return { success: true };
@@ -276,7 +277,13 @@ export function useGameRound(
         return { success: false, error: err };
       }
 
-      if (activeRound.my_vote_target_id || optimisticVoteTargetId) {
+      const currentVoteTarget =
+        activeRound.my_vote_target_id ||
+        (optimisticVote && optimisticVote.roundId === activeRound.id
+          ? optimisticVote.targetUserId
+          : null);
+
+      if (currentVoteTarget) {
         const err = 'You have already voted in this round. Votes are final.';
         setActionError(err);
         return { success: false, error: err };
@@ -313,7 +320,10 @@ export function useGameRound(
 
         if (data && data.success) {
           if (isMountedRef.current) {
-            setOptimisticVoteTargetId(targetUserId);
+            setOptimisticVote({
+              roundId: activeRound.id,
+              targetUserId,
+            });
           }
           // Immediately refetch authoritative state
           await fetchGameState();
@@ -339,7 +349,7 @@ export function useGameRound(
     [
       user,
       isInvalidUuid,
-      optimisticVoteTargetId,
+      optimisticVote,
       isSubmittingVote,
       supabase,
       fetchGameState,
@@ -482,7 +492,7 @@ export function useGameRound(
   }, [enabled, groupId, user, isAuthLoading, isInvalidUuid, hasLoaded, supabase, fetchGameState]);
 
   // --------------------------------------------------------------------------
-  // Derived State
+  // Derived State & Lifecycle Synchronization
   // --------------------------------------------------------------------------
   const hasActiveGame = Boolean(gameState && gameState.has_active_game);
   const gameId =
@@ -492,6 +502,23 @@ export function useGameRound(
   const activeRound =
     gameState && gameState.has_active_game ? gameState.round : null;
 
+  // Synchronize current round ref for callbacks
+  useEffect(() => {
+    currentRoundRef.current = activeRound;
+  }, [activeRound]);
+
+  // Clear optimistic vote and stale errors when advancing to a new round
+  const activeRoundId = activeRound ? activeRound.id : null;
+  const prevRoundIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (activeRoundId !== prevRoundIdRef.current) {
+      prevRoundIdRef.current = activeRoundId;
+      setOptimisticVote(null);
+      setActionError(null);
+    }
+  }, [activeRoundId]);
+
   let roundStatus: GameRoundLifecycleStatus = 'idle';
   if (activeRound) {
     roundStatus = activeRound.status;
@@ -499,14 +526,21 @@ export function useGameRound(
 
   const question = activeRound ? activeRound.question : null;
   const participants = activeRound ? activeRound.participants : [];
+  const isOptimisticForCurrentRound = Boolean(
+    optimisticVote && activeRound && optimisticVote.roundId === activeRound.id
+  );
   const myVoteTargetId =
     (activeRound ? activeRound.my_vote_target_id : null) ||
-    optimisticVoteTargetId;
+    (isOptimisticForCurrentRound ? optimisticVote!.targetUserId : null);
   const hasVoted = Boolean(myVoteTargetId);
   const results = activeRound ? activeRound.results : null;
   const winners = activeRound ? activeRound.winners : [];
   const voteCount = activeRound ? activeRound.vote_count : 0;
   const totalEligibleVoters = participants.length;
+  const unvotedParticipants = participants.filter((p) => !p.has_voted);
+  const unvotedCount = unvotedParticipants.length;
+  const isVotingComplete =
+    participants.length >= 2 && unvotedCount === 0;
 
   let realtimeStatus: GameRealtimeStatus = 'disconnected';
   if (!isInvalidUuid && user && !isAuthLoading) {
@@ -540,6 +574,8 @@ export function useGameRound(
     winners,
     voteCount,
     totalEligibleVoters,
+    isVotingComplete,
+    unvotedCount,
     isLoading,
     isRefreshing,
     error,

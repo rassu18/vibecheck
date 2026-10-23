@@ -25,7 +25,7 @@ export function PlayerVotingGrid({
 }: PlayerVotingGridProps) {
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
 
-  const activeTargetId = myVoteTargetId || selectedTargetId;
+  const activeTargetId = hasVoted ? myVoteTargetId : (myVoteTargetId || selectedTargetId);
   const selectedParticipant = participants.find((p) => p.user_id === selectedTargetId);
 
   const handleSelect = (userId: string) => {

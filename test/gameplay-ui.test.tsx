@@ -717,5 +717,143 @@ describe("Most Likely To Gameplay UI Components & Integration (Milestone 5C)", (
       expect(screen.getByTestId("next-round-button")).toBeInTheDocument();
       expect(screen.queryByTestId("active-voting-section")).not.toBeInTheDocument();
     });
+
+    it("disables reveal results button when voting is incomplete and shows remaining count", async () => {
+      mockUseGameRound.mockReturnValue({
+        hasActiveGame: true,
+        gameId: "game-101",
+        isCreator: true,
+        round: {
+          id: "round-101",
+          round_number: 1,
+          category: "food",
+          status: "voting",
+          vote_count: 1,
+          started_at: "2026-10-23T10:00:00Z",
+          revealed_at: null,
+          completed_at: null,
+          question: {
+            id: "q-1",
+            prompt: "Who is most likely to order takeout while food is cooking?",
+            category: "food",
+            tone: "playful",
+          },
+          participants: mockParticipants,
+          myVoteTargetId: null,
+          results: null,
+          winners: [],
+        },
+        roundStatus: "voting",
+        question: {
+          id: "q-1",
+          prompt: "Who is most likely to order takeout while food is cooking?",
+          category: "food",
+          tone: "playful",
+        },
+        participants: mockParticipants,
+        myVoteTargetId: null,
+        hasVoted: false,
+        results: null,
+        winners: [],
+        voteCount: 1,
+        totalEligibleVoters: 3,
+        isVotingComplete: false,
+        unvotedCount: 2,
+        isLoading: false,
+        isRefreshing: false,
+        error: null,
+        actionError: null,
+        isStartingRound: false,
+        isSubmittingVote: false,
+        isRevealingResults: false,
+        realtimeStatus: "connected",
+        refreshGameState: vi.fn(),
+        startRound: vi.fn(),
+        submitVote: vi.fn(),
+        revealResults: vi.fn(),
+        clearActionError: vi.fn(),
+      });
+
+      render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("reveal-results-button")).toBeInTheDocument();
+      });
+
+      const revealBtn = screen.getByTestId("reveal-results-button");
+      expect(revealBtn).toBeDisabled();
+      expect(screen.getByText(/Waiting for all players to vote \(2 remaining\)/)).toBeInTheDocument();
+    });
+
+    it("enables reveal results button when isVotingComplete is true and triggers revealResults on click", async () => {
+      const mockReveal = vi.fn().mockResolvedValue({ success: true });
+      mockUseGameRound.mockReturnValue({
+        hasActiveGame: true,
+        gameId: "game-101",
+        isCreator: true,
+        round: {
+          id: "round-101",
+          round_number: 1,
+          category: "food",
+          status: "voting",
+          vote_count: 3,
+          started_at: "2026-10-23T10:00:00Z",
+          revealed_at: null,
+          completed_at: null,
+          question: {
+            id: "q-1",
+            prompt: "Who is most likely to order takeout while food is cooking?",
+            category: "food",
+            tone: "playful",
+          },
+          participants: mockParticipants.map((p) => ({ ...p, has_voted: true })),
+          myVoteTargetId: playerTwoId,
+          results: null,
+          winners: [],
+        },
+        roundStatus: "voting",
+        question: {
+          id: "q-1",
+          prompt: "Who is most likely to order takeout while food is cooking?",
+          category: "food",
+          tone: "playful",
+        },
+        participants: mockParticipants.map((p) => ({ ...p, has_voted: true })),
+        myVoteTargetId: playerTwoId,
+        hasVoted: true,
+        results: null,
+        winners: [],
+        voteCount: 3,
+        totalEligibleVoters: 3,
+        isVotingComplete: true,
+        unvotedCount: 0,
+        isLoading: false,
+        isRefreshing: false,
+        error: null,
+        actionError: null,
+        isStartingRound: false,
+        isSubmittingVote: false,
+        isRevealingResults: false,
+        realtimeStatus: "connected",
+        refreshGameState: vi.fn(),
+        startRound: vi.fn(),
+        submitVote: vi.fn(),
+        revealResults: mockReveal,
+        clearActionError: vi.fn(),
+      });
+
+      render(<RoomLobbyView groupId={validGroupId} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("reveal-results-button")).toBeInTheDocument();
+      });
+
+      const revealBtn = screen.getByTestId("reveal-results-button");
+      expect(revealBtn).toBeEnabled();
+      expect(screen.getByText(/All votes are locked in! You can reveal results now/)).toBeInTheDocument();
+
+      fireEvent.click(revealBtn);
+      expect(mockReveal).toHaveBeenCalledTimes(1);
+    });
   });
 });
