@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -12,10 +12,18 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  viewportFit: "cover",
+  themeColor: "#F8FAFC",
+};
+
 export const metadata: Metadata = {
-  title: "FriendLoop — Social Party Games for Friend Groups",
+  title: "VibeCheck: Squad Polls — Daily Friend Polls",
   description:
-    "Mobile-first social party game for friend groups. Create a group, invite friends via link, play asynchronous challenges, reveal results, and share recaps.",
+    "Asynchronous daily 'Who's Most Likely?' social polls for your squad. Vote on 3 daily questions, build streaks, earn coins, and reveal who picked you.",
 };
 
 export default function RootLayout({
@@ -26,9 +34,12 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased dark`}
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#0D0F17] text-[#F3F4F8] selection:bg-[#FF5376] selection:text-white">
+      <body
+        suppressHydrationWarning
+        className="min-h-full flex flex-col bg-slate-50 text-slate-900 selection:bg-emerald-600 selection:text-white"
+      >
         {children}
       </body>
     </html>

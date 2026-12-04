@@ -1,5 +1,5 @@
 /**
- * Input validation & security constraints for FriendLoop groups and profiles.
+ * Input validation & security constraints for VibeCheck groups and profiles.
  * Mirrors database check constraints and prevents invalid or malicious input.
  */
 
@@ -87,7 +87,25 @@ export function validateInviteToken(rawToken: unknown): ValidationResult<string>
 }
 
 /**
- * Supported avatar presets for FriendLoop player profiles.
+ * Validates either a 5-character VibeCheck squad invite code
+ * or an 8-64 character VibeCheck invite token.
+ */
+export function validateInviteCodeOrToken(rawInput: unknown): ValidationResult<string> {
+  if (typeof rawInput !== 'string') {
+    return { isValid: false, error: 'Invite code or token must be text.' };
+  }
+
+  const clean = rawInput.trim();
+
+  if (/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{5}$/.test(clean)) {
+    return { isValid: true, value: clean };
+  }
+
+  return validateInviteToken(clean);
+}
+
+/**
+ * Supported avatar presets for VibeCheck player profiles.
  */
 export const AVATAR_PRESETS = [
   'avatar_1',

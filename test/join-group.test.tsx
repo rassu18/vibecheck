@@ -302,7 +302,7 @@ describe("Invite Preview & Secure Group Joining (JoinGroupFlow)", () => {
         expect(screen.getByText("member")).toBeInTheDocument();
         expect(screen.getByRole("link", { name: /enter room lobby/i })).toHaveAttribute(
           "href",
-          `/room/${mockJoinSuccess.group_id}`
+          `/room?id=${mockJoinSuccess.group_id}`
         );
       });
 

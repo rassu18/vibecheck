@@ -199,6 +199,118 @@ export type GetRoomGameStateResult =
       final_results?: null;
     };
 
+// ============================================================================
+// VibeCheck: Squad Polls (Daily Drop, Economy & Reveals Types)
+// ============================================================================
+
+export interface DailyDropCandidate {
+  user_id: string;
+  display_name: string;
+  avatar_key: string;
+}
+
+export interface DailyDropRevealedVoter {
+  voter_id: string;
+  display_name: string;
+  avatar_key: string;
+  revealed_at: string;
+}
+
+export interface DailyDropAnonymousTally {
+  target_user_id: string;
+  display_name: string;
+  avatar_key: string;
+  vote_count: number;
+  percentage: number;
+}
+
+export interface DailyDropRound {
+  round_id: string;
+  question_index: number;
+  category: QuestionCategory;
+  prompt: string;
+  tone: QuestionTone;
+  my_vote_target_id: string | null;
+  has_voted: boolean;
+  candidates: DailyDropCandidate[];
+  my_votes_received_count: number;
+  unrevealed_voters_count: number;
+  revealed_voters: DailyDropRevealedVoter[];
+  results: DailyDropAnonymousTally[] | null;
+}
+
+export interface GetOrCreateDailyDropResult {
+  drop_id: string;
+  drop_date: string;
+  group_id: string;
+  group_name: string;
+  invite_code: string;
+  invite_token: string;
+  group_streak: number;
+  member_count: number;
+  is_solo_demo: boolean;
+  total_questions: number;
+  completed_count: number;
+  has_completed_drop: boolean;
+  waiting_for_count: number;
+  my_coins: number;
+  my_current_streak: number;
+  my_longest_streak: number;
+  rounds: DailyDropRound[];
+}
+
+export interface SubmitDailyVoteResult {
+  success: boolean;
+  round_id: string;
+  target_user_id: string;
+  drop_completed: boolean;
+  coins_awarded: number;
+  new_coins: number;
+  current_streak: number;
+}
+
+export interface RevealMyVoterResult {
+  success: boolean;
+  round_id: string;
+  coins_remaining: number;
+  voter: {
+    voter_id: string;
+    display_name: string;
+    avatar_key: string;
+  };
+}
+
+export interface SquadLeaderboardEntry {
+  user_id: string;
+  display_name: string;
+  avatar_key: string;
+  is_current_user: boolean;
+  weekly_votes_received: number;
+  current_streak: number;
+  longest_streak: number;
+  is_weekly_mvp: boolean;
+  has_completed_today: boolean;
+  can_nudge: boolean;
+  nudged_today: boolean;
+}
+
+export interface GetSquadLeaderboardResult {
+  group_id: string;
+  entries: SquadLeaderboardEntry[];
+}
+
+export interface NudgeSquadMemberResult {
+  success: boolean;
+  target_user_id: string;
+  nudged_at: string;
+}
+
+export interface SimulateNewDayResult {
+  success: boolean;
+  group_id: string;
+  message: string;
+}
+
 export type Database = {
   public: {
     Tables: {
@@ -208,6 +320,10 @@ export type Database = {
           display_name: string;
           avatar_key: string;
           is_anonymous: boolean;
+          coins?: number;
+          current_streak?: number;
+          longest_streak?: number;
+          last_voted_date?: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -235,6 +351,9 @@ export type Database = {
           name: string;
           creator_id: string;
           invite_token: string;
+          invite_code?: string;
+          group_streak?: number;
+          last_streak_date?: string | null;
           invite_enabled: boolean;
           status: 'active' | 'archived' | 'closed';
           created_at: string;
@@ -276,6 +395,7 @@ export type Database = {
           group_id: string;
           user_id: string;
           role: 'creator' | 'member';
+          last_nudged_at?: string | null;
           joined_at: string;
         };
         Insert: {
@@ -590,6 +710,44 @@ export type Database = {
           p_group_id: string;
         };
         Returns: EndGameResult;
+      };
+      get_or_create_daily_drop: {
+        Args: {
+          p_group_id: string;
+        };
+        Returns: GetOrCreateDailyDropResult;
+      };
+      submit_daily_vote: {
+        Args: {
+          p_round_id: string;
+          p_target_user_id: string;
+        };
+        Returns: SubmitDailyVoteResult;
+      };
+      reveal_my_voter: {
+        Args: {
+          p_round_id: string;
+        };
+        Returns: RevealMyVoterResult;
+      };
+      get_squad_leaderboard: {
+        Args: {
+          p_group_id: string;
+        };
+        Returns: GetSquadLeaderboardResult;
+      };
+      nudge_squad_member: {
+        Args: {
+          p_group_id: string;
+          p_target_user_id: string;
+        };
+        Returns: NudgeSquadMemberResult;
+      };
+      simulate_new_day: {
+        Args: {
+          p_group_id: string;
+        };
+        Returns: SimulateNewDayResult;
       };
     };
   };

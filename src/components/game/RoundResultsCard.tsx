@@ -52,25 +52,25 @@ export function RoundResultsCard({
   return (
     <div
       data-testid="round-results-card"
-      className="p-5 sm:p-7 rounded-2xl bg-[#141726] border border-[#272D45] shadow-2xl text-left arcade-glow space-y-5 animate-in fade-in duration-300"
+      className="p-5 sm:p-7 rounded-2xl bg-white border border-slate-200 shadow-sm text-left space-y-5 animate-in fade-in duration-300"
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#23283E] pb-3.5">
+      <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+          <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
             <Trophy className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white tracking-tight">
+            <h3 className="text-base font-bold text-slate-900 tracking-tight">
               Round Results
             </h3>
-            <span className="text-[11px] text-zinc-400">
+            <span className="text-[11px] text-slate-500">
               {safeTotal} {safeTotal === 1 ? "total vote" : "total votes"} cast
             </span>
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30">
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
           Revealed
         </span>
       </div>
@@ -79,9 +79,9 @@ export function RoundResultsCard({
       {winners.length > 0 && (
         <div
           data-testid="winners-spotlight"
-          className="p-4 rounded-xl bg-gradient-to-r from-amber-950/40 via-amber-900/20 to-amber-950/40 border border-amber-500/30 shadow-inner space-y-2"
+          className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2"
         >
-          <div className="flex items-center gap-1.5 text-amber-400 text-xs font-bold uppercase tracking-wider">
+          <div className="flex items-center gap-1.5 text-amber-700 text-xs font-bold uppercase tracking-wider">
             <Crown className="w-3.5 h-3.5" />
             <span>{isTied ? "Tied Winners!" : "Most Likely Winner!"}</span>
           </div>
@@ -96,7 +96,7 @@ export function RoundResultsCard({
                 <div
                   key={winner.target_user_id}
                   data-testid={`winner-item-${winner.target_user_id}`}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0D0F17]/80 border border-amber-500/40 shadow-sm"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-amber-200 shadow-sm"
                 >
                   <div
                     className={`w-7 h-7 rounded-full bg-gradient-to-tr ${meta.gradient} flex items-center justify-center text-xs font-bold text-white`}
@@ -104,10 +104,10 @@ export function RoundResultsCard({
                   >
                     {meta.glyph}
                   </div>
-                  <span className="text-sm font-bold text-white">
+                  <span className="text-sm font-bold text-slate-900">
                     {winner.display_name}
                   </span>
-                  <span className="text-[11px] font-mono font-bold text-amber-300 bg-amber-500/20 px-1.5 py-0.5 rounded">
+                  <span className="text-[11px] font-mono font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">
                     {winner.vote_count} {winner.vote_count === 1 ? "vote" : "votes"}
                   </span>
                 </div>
@@ -119,12 +119,12 @@ export function RoundResultsCard({
 
       {/* Breakdown Tallies */}
       <div className="space-y-3">
-        <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 block">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block">
           Vote Breakdown
         </span>
 
         {safeResults.length === 0 ? (
-          <p className="text-xs text-zinc-500 italic py-2">
+          <p className="text-xs text-slate-500 italic py-2">
             No votes were cast in this round.
           </p>
         ) : (
@@ -142,7 +142,7 @@ export function RoundResultsCard({
                 <div
                   key={tally.target_user_id}
                   data-testid={`tally-row-${tally.target_user_id}`}
-                  className="p-3 rounded-xl bg-[#0D0F17] border border-[#22283E] space-y-2"
+                  className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
                 >
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2 min-w-0">
@@ -152,32 +152,32 @@ export function RoundResultsCard({
                       >
                         {meta.glyph}
                       </div>
-                      <span className="font-semibold text-white truncate">
+                      <span className="font-semibold text-slate-900 truncate">
                         {tally.display_name}
                       </span>
                     </div>
 
-                    <span className="font-mono text-zinc-300 font-bold shrink-0">
+                    <span className="font-mono text-slate-700 font-bold shrink-0">
                       {tally.vote_count} ({pct}%)
                     </span>
                   </div>
 
                   {/* Percentage Progress Bar */}
-                  <div className="w-full h-1.5 rounded-full bg-[#181C2D] overflow-hidden">
+                  <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
                     <div
                       style={{ width: `${pct}%` }}
-                      className="h-full bg-gradient-to-r from-[#6366F1] to-[#FF5376] rounded-full transition-all duration-300"
+                      className="h-full bg-blue-600 rounded-full transition-all duration-300"
                     />
                   </div>
 
                   {/* Voter Chips */}
                   {tally.voters && tally.voters.length > 0 && (
                     <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                      <span className="text-[10px] text-zinc-500">Voted by:</span>
+                      <span className="text-[10px] text-slate-500">Voted by:</span>
                       {tally.voters.map((voter) => (
                         <span
                           key={voter.voter_id}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-[#161B2E] text-zinc-300 border border-[#252C47]"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-white text-slate-700 border border-slate-200"
                         >
                           {voter.display_name}
                         </span>
@@ -196,12 +196,12 @@ export function RoundResultsCard({
         <div
           role="alert"
           data-testid="next-round-error"
-          className="p-3 rounded-xl bg-rose-950/50 border border-rose-800/60 text-xs text-rose-300 flex items-start gap-2 animate-in fade-in duration-150"
+          className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2 animate-in fade-in duration-150"
         >
-          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
-            <p className="font-bold text-rose-200">Could not start next round</p>
-            <p className="mt-0.5 text-rose-300 leading-relaxed">{actionError}</p>
+            <p className="font-bold text-rose-800">Could not start next round</p>
+            <p className="mt-0.5 text-rose-700 leading-relaxed">{actionError}</p>
           </div>
         </div>
       )}
@@ -210,11 +210,11 @@ export function RoundResultsCard({
       {isCreator ? (
         <div className="pt-2 space-y-3">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-zinc-400 font-medium">Ready for the next card?</span>
+            <span className="text-slate-600 font-medium">Ready for the next card?</span>
             <button
               type="button"
               onClick={() => setShowCategoryPicker((prev) => !prev)}
-              className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors cursor-pointer"
+              className="text-xs font-semibold text-blue-600 hover:text-blue-700 transition-colors cursor-pointer"
             >
               {showCategoryPicker ? "Hide category options" : "Change category"}
             </button>
@@ -227,10 +227,10 @@ export function RoundResultsCard({
                   key={cat.key}
                   type="button"
                   onClick={() => setSelectedCategory(cat.key)}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold border transition-all text-left ${
+                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold border transition-all text-left cursor-pointer ${
                     selectedCategory === cat.key
-                      ? "bg-[#1E2337] border-[#6366F1] text-white"
-                      : "bg-[#0D0F17] border-[#22283E] text-zinc-400 hover:text-white"
+                      ? "bg-emerald-50 border-emerald-500 text-emerald-900 ring-1 ring-emerald-500"
+                      : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900 hover:border-blue-400"
                   }`}
                 >
                   <span className="mr-1">{cat.emoji}</span>
@@ -246,7 +246,7 @@ export function RoundResultsCard({
               onClick={handleNextRound}
               disabled={isStartingRound || isEndingGame}
               data-testid="next-round-button"
-              className="flex-1 w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all cursor-pointer shadow-lg shadow-indigo-950/40 disabled:opacity-50"
+              className="flex-1 w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors cursor-pointer shadow-sm disabled:opacity-50"
             >
               {isStartingRound ? (
                 <>
@@ -267,9 +267,9 @@ export function RoundResultsCard({
                 onClick={onEndGame}
                 disabled={isStartingRound || isEndingGame}
                 data-testid="end-game-button"
-                className="w-full sm:w-auto flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold text-zinc-300 hover:text-white bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/60 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+                className="w-full sm:w-auto flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
-                <LogOut className="w-4 h-4 text-zinc-400" />
+                <LogOut className="w-4 h-4 text-slate-500" />
                 <span>End Game</span>
               </button>
             )}
@@ -278,9 +278,9 @@ export function RoundResultsCard({
       ) : (
         <div
           data-testid="waiting-for-host-next-round"
-          className="p-3.5 rounded-xl bg-[#0D0F17] border border-[#22283E] text-xs text-zinc-400 flex items-center gap-2.5"
+          className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2.5"
         >
-          <Sparkles className="w-4 h-4 text-indigo-400 animate-pulse shrink-0" />
+          <Sparkles className="w-4 h-4 text-blue-600 animate-pulse shrink-0" />
           <span>Waiting for the room host to start the next round...</span>
         </div>
       )}

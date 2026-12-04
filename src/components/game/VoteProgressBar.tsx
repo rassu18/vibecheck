@@ -20,14 +20,14 @@ export function VoteProgressBar({
   return (
     <div
       data-testid="vote-progress-bar"
-      className="p-4 rounded-xl bg-[#0D0F17] border border-[#22283E] space-y-2.5"
+      className="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2.5"
     >
       <div className="flex items-center justify-between text-xs">
-        <div className="flex items-center gap-1.5 font-semibold text-zinc-300">
+        <div className="flex items-center gap-1.5 font-semibold text-slate-800">
           {isAllIn ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
           ) : (
-            <Clock className="w-3.5 h-3.5 text-indigo-400 animate-pulse" />
+            <Clock className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
           )}
           <span>
             {isAllIn ? "All votes are locked in!" : "Voting in progress..."}
@@ -35,21 +35,19 @@ export function VoteProgressBar({
         </div>
         <span
           data-testid="vote-count-label"
-          className="font-mono text-[11px] font-bold text-zinc-400"
+          className="font-mono text-[11px] font-bold text-slate-500"
         >
           {safeVotes} of {safeTotal} {safeTotal === 1 ? "vote" : "votes"} ({percentage}%)
         </span>
       </div>
 
       {/* Progress Track & Bar */}
-      <div className="w-full h-2 rounded-full bg-[#181C2D] overflow-hidden">
+      <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
         <div
           data-testid="vote-progress-fill"
           style={{ width: `${percentage}%` }}
           className={`h-full transition-all duration-300 rounded-full ${
-            isAllIn
-              ? "bg-[#10B981]"
-              : "bg-gradient-to-r from-[#6366F1] to-[#FF5376]"
+            isAllIn ? "bg-emerald-600" : "bg-blue-600"
           }`}
           role="progressbar"
           aria-valuenow={safeVotes}

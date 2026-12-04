@@ -41,14 +41,14 @@ export function PlayerVotingGrid({
   return (
     <div
       data-testid="player-voting-grid"
-      className="p-5 sm:p-6 rounded-2xl bg-[#141726] border border-[#272D45] shadow-2xl text-left arcade-glow space-y-4"
+      className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-sm text-left space-y-4"
     >
       <div className="flex items-center justify-between">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-zinc-300 block">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-800 block">
             {hasVoted ? "Your Secret Vote" : "Select Your Choice"}
           </span>
-          <span className="text-[11px] text-zinc-400">
+          <span className="text-[11px] text-slate-500">
             {hasVoted
               ? "Your choice is locked and hidden until results are revealed."
               : "Tap a player below to cast your secret vote."}
@@ -58,7 +58,7 @@ export function PlayerVotingGrid({
         {hasVoted && (
           <span
             data-testid="vote-locked-badge"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0"
           >
             <Lock className="w-3 h-3" />
             <span>Vote Locked</span>
@@ -85,11 +85,11 @@ export function PlayerVotingGrid({
               className={`flex items-center justify-between p-3.5 rounded-xl border text-left transition-all ${
                 hasVoted
                   ? isMyLockedVote
-                    ? "bg-[#1B2033] border-emerald-500/60 ring-2 ring-emerald-500/30 shadow-md shadow-emerald-950/40"
-                    : "bg-[#0D0F17]/60 border-[#20253B] opacity-60 cursor-default"
+                    ? "bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500 shadow-sm"
+                    : "bg-slate-50 border-slate-200 opacity-60 cursor-default"
                   : isSelected
-                  ? "bg-[#1E2337] border-[#6366F1] ring-2 ring-[#6366F1]/50 shadow-md shadow-indigo-950/50 cursor-pointer"
-                  : "bg-[#0D0F17] border-[#22283E] hover:border-zinc-600 hover:bg-[#151928] cursor-pointer"
+                  ? "bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500 shadow-sm cursor-pointer"
+                  : "bg-slate-50 border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer"
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
@@ -101,16 +101,16 @@ export function PlayerVotingGrid({
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-bold text-white truncate">
+                    <span className="text-sm font-bold text-slate-900 truncate">
                       {player.display_name}
                     </span>
                     {player.is_current_user && (
-                      <span className="text-[10px] font-semibold text-zinc-400">
+                      <span className="text-[10px] font-semibold text-slate-500">
                         (You)
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] text-zinc-500 block">
+                  <span className="text-[11px] text-slate-500 block">
                     {player.role === "creator" ? "Host" : "Player"}
                   </span>
                 </div>
@@ -121,13 +121,13 @@ export function PlayerVotingGrid({
                 {isMyLockedVote ? (
                   <span
                     data-testid="locked-vote-indicator"
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-md border border-emerald-800/60"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-200"
                   >
                     <Check className="w-3 h-3 stroke-[2.5]" />
                     <span>Your Pick</span>
                   </span>
                 ) : isSelected && !hasVoted ? (
-                  <span className="w-5 h-5 rounded-full bg-[#6366F1] text-white flex items-center justify-center text-xs">
+                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs">
                     <Check className="w-3 h-3 stroke-[2.5]" />
                   </span>
                 ) : null}
@@ -142,12 +142,12 @@ export function PlayerVotingGrid({
         <div
           role="alert"
           data-testid="vote-submission-error"
-          className="p-3 rounded-xl bg-rose-950/50 border border-rose-800/60 text-xs text-rose-300 flex items-start gap-2 animate-in fade-in duration-150"
+          className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2 animate-in fade-in duration-150"
         >
-          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
-            <p className="font-bold text-rose-200">Vote submission failed</p>
-            <p className="mt-0.5 text-rose-300 leading-relaxed">{actionError}</p>
+            <p className="font-bold text-rose-800">Vote submission failed</p>
+            <p className="mt-0.5 text-rose-700 leading-relaxed">{actionError}</p>
           </div>
         </div>
       )}
@@ -160,7 +160,7 @@ export function PlayerVotingGrid({
             onClick={handleConfirmVote}
             disabled={!selectedTargetId || isSubmittingVote}
             data-testid="confirm-vote-button"
-            className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-[#6366F1] to-[#FF5376] hover:from-[#4F46E5] hover:to-[#E84063] transition-all cursor-pointer shadow-lg shadow-indigo-950/40 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors cursor-pointer shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {isSubmittingVote ? (
               <>

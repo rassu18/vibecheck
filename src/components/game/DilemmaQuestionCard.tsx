@@ -31,23 +31,23 @@ export function DilemmaQuestionCard({
   return (
     <div
       data-testid="dilemma-card"
-      className="p-5 sm:p-7 rounded-2xl bg-[#141726] border border-[#272D45] shadow-2xl text-left arcade-glow relative overflow-hidden"
+      className="p-5 sm:p-7 rounded-2xl bg-white border border-slate-200 shadow-sm text-left relative overflow-hidden"
     >
-      {/* Decorative top accent gradient bar */}
-      <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#6366F1] via-[#FF5376] to-[#10B981]" />
+      {/* Decorative top accent bar */}
+      <div className="absolute top-0 left-0 right-0 h-1 bg-emerald-600" />
 
       {/* Header Badges */}
       <div className="flex items-center justify-between gap-2 mb-3.5 flex-wrap">
         <div className="flex items-center gap-1.5">
           <span
             data-testid="round-number-badge"
-            className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-gradient-to-r from-[#6366F1] to-[#FF5376] text-white shadow-sm"
+            className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-blue-600 text-white shadow-sm"
           >
             Round {roundNumber}
           </span>
           <span
             data-testid="category-badge"
-            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#1E2337] text-zinc-300 border border-[#2E3553]"
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200"
           >
             <span aria-hidden="true">{meta.emoji}</span>
             <span>{meta.label}</span>
@@ -55,7 +55,7 @@ export function DilemmaQuestionCard({
         </div>
 
         {tone && (
-          <span className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider">
+          <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">
             {tone}
           </span>
         )}
@@ -65,11 +65,11 @@ export function DilemmaQuestionCard({
       <div className="space-y-1">
         <h3
           data-testid="dilemma-prompt"
-          className="text-lg sm:text-2xl font-black text-white tracking-tight leading-snug break-words"
+          className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight leading-snug break-words"
         >
           {prompt}
         </h3>
-        <p className="text-xs text-zinc-400">
+        <p className="text-xs text-slate-600">
           Vote secretly for the person in this room who fits this prompt best!
         </p>
       </div>

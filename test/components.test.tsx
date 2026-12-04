@@ -359,7 +359,7 @@ describe("CreateGroupButton & Group Creation Flow", () => {
         expect(screen.getByText("Creator")).toBeInTheDocument();
         expect(screen.getByRole("link", { name: /enter room lobby/i })).toHaveAttribute(
           "href",
-          `/room/${mockCreatedGroup.group_id}`
+          `/room?id=${mockCreatedGroup.group_id}`
         );
       });
     });
@@ -565,8 +565,8 @@ describe("Home Page", () => {
 
     // Header brand logo text
     const header = screen.getByRole("banner");
-    expect(within(header).getByText(/friend/i)).toBeInTheDocument();
-    expect(within(header).getByText(/loop/i)).toBeInTheDocument();
+    expect(within(header).getByText(/vibe/i)).toBeInTheDocument();
+    expect(within(header).getByText(/check/i)).toBeInTheDocument();
 
     // Main heading & description
     expect(

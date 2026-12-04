@@ -2,7 +2,7 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, within, waitFor, act } from "@testing-library/react";
 import { RoomLobbyView } from "@/components/RoomLobbyView";
-import RoomPage from "@/app/room/[groupId]/page";
+import RoomPage from "@/app/room/page";
 import * as useProfileModule from "@/lib/hooks/useProfile";
 import type { Profile } from "@/lib/hooks/useProfile";
 import { createClient } from "@/lib/supabase/client";
@@ -18,6 +18,8 @@ vi.mock("next/navigation", () => ({
     prefetch: vi.fn(),
     back: vi.fn(),
   }),
+  useSearchParams: () =>
+    new URLSearchParams("id=33333333-3333-3333-3333-333333333333"),
 }));
 
 describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
@@ -482,13 +484,13 @@ describe("Room Lobby View & Access Lifecycle (Milestone 4 Step 4B)", () => {
 
     it("renders page shell with header brand and back navigation", async () => {
       await act(async () => {
-        render(<RoomPage params={Promise.resolve({ groupId: validGroupId })} />);
+        render(<RoomPage />);
       });
 
       const header = screen.getByRole("banner");
       expect(header).toBeInTheDocument();
-      expect(within(header).getByText(/friend/i)).toBeInTheDocument();
-      expect(within(header).getByText(/loop/i)).toBeInTheDocument();
+      expect(within(header).getByText(/vibe/i)).toBeInTheDocument();
+      expect(within(header).getByText(/check/i)).toBeInTheDocument();
       expect(within(header).getByText(/← back to home/i)).toBeInTheDocument();
     });
   });
