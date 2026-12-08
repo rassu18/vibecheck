@@ -14,12 +14,9 @@ export interface SquadsDashboardProps {
 export function buildWhatsAppShareUrl(
   squadName: string,
   inviteCode: string,
-  inviteToken: string
+  _inviteToken?: string
 ): string {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-  const joinUrl = `${origin}${basePath}/join/?token=${encodeURIComponent(inviteToken)}`;
-  const text = `Join my VibeCheck squad "${squadName}"! Code: ${inviteCode} — or tap: ${joinUrl}`;
+  const text = `Join my VibeCheck party room "${squadName}"! Open VibeCheck and enter Room Code: ${inviteCode}`;
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
@@ -60,7 +57,7 @@ export function SquadsDashboard({
           className="flex-1 flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] transition-all cursor-pointer shadow-sm"
         >
           <Plus className="w-4 h-4 stroke-[2.25]" />
-          <span>Create Squad</span>
+          <span>Start a Game</span>
         </button>
 
         {!showJoinInput ? (
@@ -70,7 +67,7 @@ export function SquadsDashboard({
             data-testid="toggle-join-code-button"
             className="sm:w-auto py-3.5 px-5 rounded-2xl text-sm font-semibold text-blue-600 bg-white border border-slate-200/80 hover:bg-blue-50 active:scale-[0.98] transition-all cursor-pointer shadow-sm"
           >
-            Join with Code
+            Join with Room Code
           </button>
         ) : null}
       </div>
@@ -81,9 +78,9 @@ export function SquadsDashboard({
           type="text"
           value={joinCode}
           onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-          placeholder="Enter 5-char code (e.g. K7M9P)"
+          placeholder="Enter 5-character Room Code (e.g. K7M9P)"
           maxLength={64}
-          aria-label="Join via Squad Code"
+          aria-label="Join with Room Code"
           data-testid="join-via-code-input"
           className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-mono font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 shadow-xs"
         />
@@ -107,11 +104,11 @@ export function SquadsDashboard({
         </Link>
       </form>
 
-      {/* Squads List */}
+      {/* Recent Rooms List */}
       <div className="space-y-3 pt-1">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Your Squads
+            Recent Rooms
           </h2>
           <span className="text-xs text-slate-500 tabular-nums">
             {squads.length}
@@ -119,18 +116,35 @@ export function SquadsDashboard({
         </div>
 
         {isLoading ? (
-          <div className="p-6 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-center gap-2 text-xs text-slate-500">
-            <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-            <span>Loading squads...</span>
+          <div data-testid="recent-rooms-skeleton" className="space-y-3">
+            <div className="flex items-center gap-2 px-1 text-xs font-medium text-slate-500">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+              <span>Loading your recent rooms...</span>
+            </div>
+            {[1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="p-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm animate-pulse space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-5 w-40 rounded-lg bg-slate-200/80" />
+                  <div className="h-5 w-16 rounded-full bg-slate-100" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="h-6 w-16 rounded-full bg-slate-100" />
+                  <div className="h-4 w-20 rounded bg-slate-100" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : squads.length === 0 ? (
           <div
             data-testid="empty-squads-state"
             className="p-6 rounded-2xl bg-white border border-slate-200/80 shadow-sm text-center space-y-1.5"
           >
-            <p className="text-sm font-semibold text-slate-900">No squads yet</p>
+            <p className="text-sm font-semibold text-slate-900">No recent rooms</p>
             <p className="text-xs text-slate-500">
-              Create a squad to get a 5-character code or join a friend&apos;s squad above.
+              Start a game to get a 5-character code or join a friend&apos;s room above.
             </p>
           </div>
         ) : (
@@ -144,7 +158,7 @@ export function SquadsDashboard({
                   className="p-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:border-slate-300 transition-all space-y-4"
                 >
                   <Link
-                    href={`/room?id=${encodeURIComponent(squad.id)}&mode=daily`}
+                    href={`/room?id=${encodeURIComponent(squad.id)}`}
                     className="flex items-start justify-between gap-3 group"
                   >
                     <div className="space-y-2 min-w-0 flex-1">
@@ -152,11 +166,6 @@ export function SquadsDashboard({
                         <h3 className="text-base font-semibold text-slate-900 tracking-tight truncate group-hover:text-emerald-600 transition-colors">
                           {squad.name}
                         </h3>
-                        {squad.group_streak > 0 && (
-                          <span className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium tabular-nums">
-                            🔥 {squad.group_streak}
-                          </span>
-                        )}
                       </div>
 
                       {/* Stacked Member Avatars */}
@@ -174,29 +183,14 @@ export function SquadsDashboard({
                         </div>
                         <span className="text-xs text-slate-500 tabular-nums">
                           {squad.member_count}{" "}
-                          {squad.member_count === 1 ? "member" : "members"}
+                          {squad.member_count === 1 ? "player" : "players"}
                         </span>
                       </div>
                     </div>
 
-                    {/* Subtle Status Pill */}
-                    <div className="shrink-0">
-                      {squad.status_badge === "new_drop" && (
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          New drop
-                        </span>
-                      )}
-                      {squad.status_badge === "waiting" && (
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
-                          Waiting for {squad.waiting_count}
-                        </span>
-                      )}
-                      {squad.status_badge === "completed" && (
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
-                          Done
-                        </span>
-                      )}
-                    </div>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                      Rejoin
+                    </span>
                   </Link>
 
                   {/* Clean Invite Code + Copy + WhatsApp Share Row */}
@@ -233,7 +227,7 @@ export function SquadsDashboard({
                     </div>
 
                     <Link
-                      href={`/room/${squad.id}?mode=daily`}
+                      href={`/room?id=${encodeURIComponent(squad.id)}&mode=daily`}
                       data-testid={`open-squad-${squad.id}`}
                       className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 transition-colors px-2 py-1"
                     >

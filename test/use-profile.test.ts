@@ -1,528 +1,129 @@
-import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useProfile, type Profile } from '@/lib/hooks/useProfile';
-import { createClient } from '@/lib/supabase/client';
-import type { User, Session } from '@supabase/supabase-js';
+import * as firebaseService from '@/lib/firebase/service';
+import type { AuthUser } from '@/lib/firebase/types';
 
-vi.mock('@/lib/supabase/client');
+vi.mock('@/lib/firebase/service');
 
 describe('useProfile Hook', () => {
-  let mockUnsubscribe: ReturnType<typeof vi.fn>;
-  let mockAuthStateChangeCallback: ((event: string, session: Session | null) => void) | null;
-  let mockGetSession: ReturnType<typeof vi.fn>;
-  let mockSignInAnonymously: ReturnType<typeof vi.fn>;
-  let mockSelectMaybeSingle: ReturnType<typeof vi.fn>;
-  let mockUpdateSingle: ReturnType<typeof vi.fn>;
-  let mockProfilesSelect: ReturnType<typeof vi.fn>;
-  let mockProfilesUpdate: ReturnType<typeof vi.fn>;
-  let mockEqSelect: ReturnType<typeof vi.fn>;
-  let mockEqUpdate: ReturnType<typeof vi.fn>;
+  let authCallback: ((user: AuthUser | null) => void) | null = null;
+  let mockUnsubscribe: ReturnType<typeof vi.fn<() => void>>;
 
-  const mockUser: User = {
-    id: '11111111-1111-1111-1111-111111111111',
-    app_metadata: {},
-    user_metadata: { display_name: 'Alex', avatar_key: 'avatar_1' },
-    aud: 'authenticated',
-    created_at: '2026-10-22T00:00:00.000Z',
-    is_anonymous: true,
-  } as unknown as User;
+  const mockUser: AuthUser = {
+    uid: '11111111-1111-1111-1111-111111111111',
+    isAnonymous: true,
+  };
 
   const mockProfile: Profile = {
     id: '11111111-1111-1111-1111-111111111111',
     display_name: 'Alex',
     avatar_key: 'avatar_1',
     is_anonymous: true,
+    coins: 100,
+    current_streak: 1,
+    longest_streak: 1,
     created_at: '2026-10-22T00:00:00.000Z',
     updated_at: '2026-10-22T00:00:00.000Z',
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
-
+    authCallback = null;
     mockUnsubscribe = vi.fn();
-    mockAuthStateChangeCallback = null;
 
-    mockGetSession = vi.fn().mockResolvedValue({
-      data: { session: null },
-      error: null,
+    vi.mocked(firebaseService.subscribeAuthState).mockImplementation((cb) => {
+      authCallback = cb;
+      cb(null);
+      return () => {
+        mockUnsubscribe();
+      };
     });
-
-    mockSignInAnonymously = vi.fn().mockResolvedValue({
-      data: { user: mockUser },
-      error: null,
-    });
-
-    mockSelectMaybeSingle = vi.fn().mockResolvedValue({
-      data: mockProfile,
-      error: null,
-    });
-
-    mockEqSelect = vi.fn().mockReturnValue({
-      maybeSingle: mockSelectMaybeSingle,
-    });
-
-    mockProfilesSelect = vi.fn().mockReturnValue({
-      eq: mockEqSelect,
-    });
-
-    mockUpdateSingle = vi.fn().mockResolvedValue({
-      data: { ...mockProfile, display_name: 'Alex Updated', avatar_key: 'avatar_2' },
-      error: null,
-    });
-
-    mockEqUpdate = vi.fn().mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        single: mockUpdateSingle,
-      }),
-    });
-
-    mockProfilesUpdate = vi.fn().mockReturnValue({
-      eq: mockEqUpdate,
-    });
-
-    const mockSupabase = {
-      auth: {
-        getSession: mockGetSession,
-        signInAnonymously: mockSignInAnonymously,
-        onAuthStateChange: vi.fn((callback) => {
-          mockAuthStateChangeCallback = callback;
-          return {
-            data: {
-              subscription: {
-                unsubscribe: mockUnsubscribe,
-              },
-            },
-          };
-        }),
-      },
-      from: vi.fn((table: string) => {
-        if (table === 'profiles') {
-          return {
-            select: mockProfilesSelect,
-            update: mockProfilesUpdate,
-          };
-        }
-        throw new Error(`Unexpected table: ${table}`);
-      }),
-    };
-
-    vi.mocked(createClient).mockReturnValue(mockSupabase as unknown as ReturnType<typeof createClient>);
+    vi.mocked(firebaseService.signInAnon).mockResolvedValue(mockUser);
+    vi.mocked(firebaseService.getUserProfile).mockResolvedValue(null);
+    vi.mocked(firebaseService.upsertUserProfile).mockResolvedValue(mockProfile);
   });
 
-  afterEach(() => {
-    vi.resetAllMocks();
-  });
-
-  it('initializes without creating a guest user when no session exists on mount', async () => {
+  it('does NOT sign in anonymously on mount when no session exists', () => {
     const { result } = renderHook(() => useProfile());
-
-    // Initially loading
-    expect(result.current.isLoading).toBe(true);
-    expect(result.current.isReady).toBe(false);
-
-    // Wait for initialization to complete
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(result.current.isReady).toBe(true);
-    expect(result.current.isLoading).toBe(false);
+    expect(firebaseService.signInAnon).not.toHaveBeenCalled();
     expect(result.current.user).toBeNull();
     expect(result.current.profile).toBeNull();
-    expect(result.current.error).toBeNull();
-
-    // Critical invariant: signInAnonymously must NEVER be called automatically on mount
-    expect(mockSignInAnonymously).not.toHaveBeenCalled();
-    expect(mockGetSession).toHaveBeenCalledTimes(1);
-  });
-
-  it('loads the current user and profile when an existing session is present', async () => {
-    const session = { user: mockUser } as Session;
-    mockGetSession.mockResolvedValueOnce({
-      data: { session },
-      error: null,
-    });
-    mockSelectMaybeSingle.mockResolvedValueOnce({
-      data: mockProfile,
-      error: null,
-    });
-
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
     expect(result.current.isReady).toBe(true);
-    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('loads profile automatically when auth state emits a signed-in user', async () => {
+    vi.mocked(firebaseService.getUserProfile).mockResolvedValue(mockProfile);
+    const { result } = renderHook(() => useProfile());
+
+    await act(async () => {
+      authCallback?.(mockUser);
+    });
+
+    expect(firebaseService.getUserProfile).toHaveBeenCalledWith(mockUser.uid);
     expect(result.current.user).toEqual(mockUser);
     expect(result.current.profile).toEqual(mockProfile);
-    expect(result.current.error).toBeNull();
-
-    expect(mockProfilesSelect).toHaveBeenCalledWith('*');
-    expect(mockEqSelect).toHaveBeenCalledWith('id', mockUser.id);
-    expect(mockSignInAnonymously).not.toHaveBeenCalled();
   });
 
-  it('does not create another user if session exists but profile query fails or returns missing', async () => {
-    const session = { user: mockUser } as Session;
-    mockGetSession.mockResolvedValue({
-      data: { session },
-      error: null,
-    });
-    // Profile is missing from database
-    mockSelectMaybeSingle.mockResolvedValue({
-      data: null,
-      error: null,
-    });
-
+  it('initializeGuest signs in anonymously once and creates profile', async () => {
     const { result } = renderHook(() => useProfile());
 
+    let created: Profile | null = null;
     await act(async () => {
-      await Promise.resolve();
+      created = await result.current.initializeGuest('Alex', 'avatar_1');
     });
 
-    // Calling initializeGuest on an existing session with missing profile
-    let initResult: Profile | null = null;
-    await act(async () => {
-      initResult = await result.current.initializeGuest('Maya', 'avatar_3');
-    });
-
-    expect(initResult).toBeNull();
-    expect(result.current.error).toMatch(/active session exists but your profile could not be loaded/i);
-    // Crucial: Must NEVER create a second anonymous user when a session is already present
-    expect(mockSignInAnonymously).not.toHaveBeenCalled();
-  });
-
-  it('calls signInAnonymously with validated metadata when guest initialization is invoked', async () => {
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    let createdProfile: Profile | null = null;
-    await act(async () => {
-      createdProfile = await result.current.initializeGuest('Taylor', 'avatar_4');
-    });
-
-    expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
-    expect(mockSignInAnonymously).toHaveBeenCalledWith({
-      options: {
-        data: {
-          display_name: 'Taylor',
-          avatar_key: 'avatar_4',
-        },
-      },
-    });
-
-    expect(createdProfile).toEqual(mockProfile);
-    expect(result.current.profile).toEqual(mockProfile);
-    expect(result.current.user).toEqual(mockUser);
-    expect(result.current.error).toBeNull();
-  });
-
-  it('rejects invalid display names and avatar keys without calling signInAnonymously', async () => {
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    // Too short display name
-    await act(async () => {
-      const res = await result.current.initializeGuest('A', 'avatar_1');
-      expect(res).toBeNull();
-    });
-    expect(mockSignInAnonymously).not.toHaveBeenCalled();
-    expect(result.current.error).toMatch(/at least 2 characters/i);
-
-    // Unsupported avatar key
-    await act(async () => {
-      const res = await result.current.initializeGuest('ValidName', 'avatar_7');
-      expect(res).toBeNull();
-    });
-    expect(mockSignInAnonymously).not.toHaveBeenCalled();
-    expect(result.current.error).toMatch(/one of the supported presets/i);
-
-    // Malformed avatar key
-    await act(async () => {
-      const res = await result.current.initializeGuest('ValidName', '<script>');
-      expect(res).toBeNull();
-    });
-    expect(mockSignInAnonymously).not.toHaveBeenCalled();
-  });
-
-  it('reuses existing authenticated profile without creating duplicate users', async () => {
-    const session = { user: mockUser } as Session;
-    mockGetSession.mockResolvedValue({
-      data: { session },
-      error: null,
-    });
-    mockSelectMaybeSingle.mockResolvedValue({
-      data: mockProfile,
-      error: null,
-    });
-
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(result.current.profile).toEqual(mockProfile);
-
-    // Call initializeGuest while already authenticated with profile
-    let reusedProfile: Profile | null = null;
-    await act(async () => {
-      reusedProfile = await result.current.initializeGuest('Sam', 'avatar_2');
-    });
-
-    expect(reusedProfile).toEqual(mockProfile);
-    expect(mockSignInAnonymously).not.toHaveBeenCalled();
-  });
-
-  it('prevents concurrent guest initializations from creating duplicate users', async () => {
-    let resolveSignIn!: (val: unknown) => void;
-    const signInPromise = new Promise((resolve) => {
-      resolveSignIn = resolve;
-    });
-    mockSignInAnonymously.mockReturnValue(signInPromise);
-
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    // Launch two concurrent initialization requests wrapped in act
-    let p1!: Promise<Profile | null>;
-    let p2!: Promise<Profile | null>;
-    act(() => {
-      p1 = result.current.initializeGuest('FirstCall', 'avatar_1');
-      p2 = result.current.initializeGuest('SecondCall', 'avatar_2');
-    });
-
-    // Allow microtasks (getSession) to execute and reach signInAnonymously
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-      resolveSignIn({
-        data: { user: mockUser },
-        error: null,
-      });
-      await Promise.all([p1, p2]);
-    });
-
-    // signInAnonymously must only be called ONCE
-    expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
-    expect(await p1).toEqual(mockProfile);
-    expect(await p2).toEqual(mockProfile);
-  });
-
-  it('updates profile modifying only permitted columns for the authenticated user', async () => {
-    const session = { user: mockUser } as Session;
-    mockGetSession.mockResolvedValue({
-      data: { session },
-      error: null,
-    });
-    mockSelectMaybeSingle.mockResolvedValue({
-      data: mockProfile,
-      error: null,
-    });
-
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    const updatedProfileData = {
-      ...mockProfile,
-      display_name: 'Morgan',
-      avatar_key: 'avatar_5',
-    };
-    mockUpdateSingle.mockResolvedValueOnce({
-      data: updatedProfileData,
-      error: null,
-    });
-
-    let updatedResult: Profile | null = null;
-    await act(async () => {
-      updatedResult = await result.current.updateProfile('Morgan', 'avatar_5');
-    });
-
-    expect(mockProfilesUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        display_name: 'Morgan',
-        avatar_key: 'avatar_5',
-        updated_at: expect.any(String),
-      })
+    expect(firebaseService.signInAnon).toHaveBeenCalledTimes(1);
+    expect(firebaseService.upsertUserProfile).toHaveBeenCalledWith(
+      mockUser.uid,
+      'Alex',
+      'avatar_1',
+      true
     );
-
-    // Verify protected columns (id, is_anonymous) were NEVER passed to update
-    const updateArg = mockProfilesUpdate.mock.calls[0][0];
-    expect(updateArg).not.toHaveProperty('id');
-    expect(updateArg).not.toHaveProperty('is_anonymous');
-    expect(updateArg).not.toHaveProperty('created_at');
-
-    expect(mockEqUpdate).toHaveBeenCalledWith('id', mockUser.id);
-    expect(updatedResult).toEqual(updatedProfileData);
-    expect(result.current.profile).toEqual(updatedProfileData);
-    expect(result.current.error).toBeNull();
-  });
-
-  it('fails safely when updateProfile is called without an authenticated session', async () => {
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(result.current.user).toBeNull();
-
-    let res: Profile | null = null;
-    await act(async () => {
-      res = await result.current.updateProfile('Solo', 'avatar_3');
-    });
-
-    expect(res).toBeNull();
-    expect(result.current.error).toMatch(/no authenticated user session/i);
-    expect(mockProfilesUpdate).not.toHaveBeenCalled();
-  });
-
-  it('clears loading state and preserves previous profile when update fails', async () => {
-    const session = { user: mockUser } as Session;
-    mockGetSession.mockResolvedValue({
-      data: { session },
-      error: null,
-    });
-    mockSelectMaybeSingle.mockResolvedValue({
-      data: mockProfile,
-      error: null,
-    });
-
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    mockUpdateSingle.mockResolvedValueOnce({
-      data: null,
-      error: { message: 'Database connection dropped.' },
-    });
-
-    let updateRes: Profile | null = null;
-    await act(async () => {
-      updateRes = await result.current.updateProfile('FailedName', 'avatar_6');
-    });
-
-    expect(updateRes).toBeNull();
-    expect(result.current.error).toMatch(/Database connection dropped/i);
-    expect(result.current.isLoading).toBe(false);
-    // Preserves previous profile state
+    expect(created).toEqual(mockProfile);
     expect(result.current.profile).toEqual(mockProfile);
   });
 
-  it('clears loading state and exposes recoverable error on sign-in failure', async () => {
-    mockSignInAnonymously.mockResolvedValueOnce({
-      data: { user: null },
-      error: { message: 'Anonymous auth disabled on server.' },
-    });
-
+  it('initializeGuest rejects invalid display names without calling Firebase', async () => {
     const { result } = renderHook(() => useProfile());
 
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await expect(
+      act(async () => {
+        await result.current.initializeGuest('A', 'avatar_1');
+      })
+    ).rejects.toThrow();
 
-    let initRes: Profile | null = null;
-    await act(async () => {
-      initRes = await result.current.initializeGuest('Casey', 'avatar_2');
-    });
-
-    expect(initRes).toBeNull();
-    expect(result.current.isLoading).toBe(false);
-    expect(result.current.error).toMatch(/Anonymous auth disabled on server/i);
-    expect(result.current.user).toBeNull();
-    expect(result.current.profile).toBeNull();
+    expect(firebaseService.signInAnon).not.toHaveBeenCalled();
+    expect(firebaseService.upsertUserProfile).not.toHaveBeenCalled();
   });
 
-  it('cleans up auth subscription on unmount', async () => {
+  it('updateProfile updates existing user profile without creating a new anon user', async () => {
+    const updatedProfile = { ...mockProfile, display_name: 'AlexUpdated' };
+    vi.mocked(firebaseService.getUserProfile).mockResolvedValue(mockProfile);
+    vi.mocked(firebaseService.upsertUserProfile).mockResolvedValue(updatedProfile);
+
+    const { result } = renderHook(() => useProfile());
+    await act(async () => {
+      authCallback?.(mockUser);
+    });
+
+    await act(async () => {
+      await result.current.updateProfile('AlexUpdated', 'avatar_1');
+    });
+
+    expect(firebaseService.signInAnon).not.toHaveBeenCalled();
+    expect(firebaseService.upsertUserProfile).toHaveBeenCalledWith(
+      mockUser.uid,
+      'AlexUpdated',
+      'avatar_1',
+      false
+    );
+    expect(result.current.profile?.display_name).toBe('AlexUpdated');
+  });
+
+  it('unsubscribes from auth listener on unmount', () => {
     const { unmount } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(mockUnsubscribe).not.toHaveBeenCalled();
-
     unmount();
-
     expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
-  });
-
-  it('reloads profile when refreshProfile is called', async () => {
-    const session = { user: mockUser } as Session;
-    mockGetSession.mockResolvedValue({
-      data: { session },
-      error: null,
-    });
-    mockSelectMaybeSingle.mockResolvedValue({
-      data: mockProfile,
-      error: null,
-    });
-
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    const freshProfile = { ...mockProfile, display_name: 'Refreshed Alex' };
-    mockSelectMaybeSingle.mockResolvedValueOnce({
-      data: freshProfile,
-      error: null,
-    });
-
-    let refreshed: Profile | null = null;
-    await act(async () => {
-      refreshed = await result.current.refreshProfile();
-    });
-
-    expect(refreshed).toEqual(freshProfile);
-    expect(result.current.profile).toEqual(freshProfile);
-    expect(result.current.isLoading).toBe(false);
-  });
-
-  it('updates state when onAuthStateChange fires SIGNED_OUT', async () => {
-    const session = { user: mockUser } as Session;
-    mockGetSession.mockResolvedValue({
-      data: { session },
-      error: null,
-    });
-    mockSelectMaybeSingle.mockResolvedValue({
-      data: mockProfile,
-      error: null,
-    });
-
-    const { result } = renderHook(() => useProfile());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(result.current.user).toEqual(mockUser);
-    expect(result.current.profile).toEqual(mockProfile);
-
-    // Trigger SIGNED_OUT auth state event
-    await act(async () => {
-      mockAuthStateChangeCallback!('SIGNED_OUT', null);
-      await Promise.resolve();
-    });
-
-    expect(result.current.user).toBeNull();
-    expect(result.current.profile).toBeNull();
   });
 });

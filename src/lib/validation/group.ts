@@ -69,30 +69,29 @@ export function validateDisplayName(rawName: unknown): ValidationResult<string> 
  */
 export function validateInviteToken(rawToken: unknown): ValidationResult<string> {
   if (typeof rawToken !== 'string') {
-    return { isValid: false, error: 'Invite token must be text.' };
+    return { isValid: false, error: 'Room Code must be text.' };
   }
 
   const clean = rawToken.trim();
 
   if (clean.length < 8 || clean.length > 64) {
-    return { isValid: false, error: 'Invalid invite token length.' };
+    return { isValid: false, error: 'Invalid Room Code length.' };
   }
 
   // Base62 alphanumeric check
   if (!/^[a-zA-Z0-9_-]+$/.test(clean)) {
-    return { isValid: false, error: 'Invite token contains invalid characters.' };
+    return { isValid: false, error: 'Room Code contains invalid characters.' };
   }
 
   return { isValid: true, value: clean };
 }
 
 /**
- * Validates either a 5-character VibeCheck squad invite code
- * or an 8-64 character VibeCheck invite token.
+ * Validates a 5-character VibeCheck Room Code (or legacy invite token).
  */
 export function validateInviteCodeOrToken(rawInput: unknown): ValidationResult<string> {
   if (typeof rawInput !== 'string') {
-    return { isValid: false, error: 'Invite code or token must be text.' };
+    return { isValid: false, error: 'Room Code must be text.' };
   }
 
   const clean = rawInput.trim();

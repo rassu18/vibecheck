@@ -2,10 +2,17 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { Sparkles, X, Check, Copy, AlertCircle, Loader2, Users, ArrowRight } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { Sparkles, X, AlertCircle, Loader2, Users, ArrowRight } from "lucide-react";
+import { createSquad } from "@/lib/firebase/service";
+import { useProfile } from "@/lib/hooks/useProfile";
 import { validateGroupName } from "@/lib/validation/group";
-import type { CreateGroupSecureResult } from "@/lib/supabase/types";
+import type { CreateGroupSecureResult } from "@/lib/firebase/types";
+import {
+  detectUserRegion,
+  REGION_OPTIONS,
+  type SquadRegion,
+} from "@/lib/region";
+import { InviteSquadCard } from "@/components/vibecheck/InviteSquadCard";
 
 export interface CreateGroupModalProps {
   isOpen: boolean;
@@ -17,14 +24,16 @@ function CreateGroupDialog({
   onClose,
   onSuccess,
 }: Omit<CreateGroupModalProps, "isOpen">) {
-  const [supabase] = useState(() => createClient());
+  const { user } = useProfile();
   const [groupName, setGroupName] = useState("");
+  const [selectedRegion, setSelectedRegion] = useState<SquadRegion>(() =>
+    detectUserRegion()
+  );
+  const [selectedTotalRounds, setSelectedTotalRounds] = useState<1 | 3 | 0>(3);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [rpcError, setRpcError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [createdGroup, setCreatedGroup] = useState<CreateGroupSecureResult | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -106,17 +115,18 @@ function CreateGroupDialog({
     isCreatingRef.current = true;
 
     try {
-      // Call create_group_secure RPC via browser client
-      const { data, error } = await supabase.rpc("create_group_secure", {
-        p_name: nameResult.value,
-      });
-
-      if (error) {
-        setRpcError(error.message || "Failed to create group. Please try again.");
+      if (!user) {
+        setRpcError("Please set up your player profile before creating a squad.");
         return;
       }
 
-      // Authorize response before displaying invite details
+      const data = await createSquad(
+        user.uid,
+        nameResult.value,
+        selectedRegion,
+        selectedTotalRounds
+      );
+
       if (data && data.role === "creator" && typeof data.invite_token === "string") {
         setCreatedGroup(data);
         onSuccess?.(data);
@@ -129,26 +139,6 @@ function CreateGroupDialog({
     } finally {
       setIsCreating(false);
       isCreatingRef.current = false;
-    }
-  };
-
-  const handleCopyToken = async () => {
-    if (!createdGroup?.invite_token) return;
-
-    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-      setCopied(false);
-      setCopyError("Clipboard copying is not supported in this browser. Please copy manually.");
-      return;
-    }
-
-    try {
-      await navigator.clipboard.writeText(createdGroup.invite_token);
-      setCopied(true);
-      setCopyError(null);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      setCopied(false);
-      setCopyError("Failed to copy invite token to clipboard. Please copy manually.");
     }
   };
 
@@ -179,11 +169,11 @@ function CreateGroupDialog({
                 id="create-group-title"
                 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight leading-snug"
               >
-                {createdGroup ? "Group Created!" : "Create a New Group"}
+                {createdGroup ? "Room Created!" : "Create a Room"}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {createdGroup
-                  ? "Share your group invite token with your circle."
+                  ? "Share your 5-character Room Code with your friends."
                   : "Give your room a name to kick off game sessions."}
               </p>
             </div>
@@ -223,7 +213,7 @@ function CreateGroupDialog({
                   htmlFor="group-name-input"
                   className="text-xs font-semibold text-slate-700 block"
                 >
-                  Group Name
+                  Room Name
                 </label>
                 <span className="text-[11px] text-slate-400 font-mono">
                   {groupName.length}/50
@@ -251,6 +241,77 @@ function CreateGroupDialog({
               )}
             </div>
 
+            <div>
+              <span className="text-xs font-semibold text-slate-700 block mb-1.5">
+                Question Pack
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Question pack region"
+                className="grid grid-cols-3 gap-2"
+              >
+                {REGION_OPTIONS.map((opt) => {
+                  const isActive = selectedRegion === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      onClick={() => setSelectedRegion(opt.value)}
+                      disabled={isCreating}
+                      data-testid={`region-pill-${opt.value}`}
+                      className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                        isActive
+                          ? "bg-emerald-50 border-emerald-500 text-emerald-900 ring-1 ring-emerald-500"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:border-blue-400 hover:text-slate-900"
+                      }`}
+                    >
+                      <span aria-hidden="true">{opt.flag}</span>
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <span className="text-xs font-semibold text-slate-700 block mb-1.5">
+                Match Length
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Match length"
+                className="grid grid-cols-3 gap-2"
+              >
+                {[
+                  { value: 1 as const, label: "1 Round" },
+                  { value: 3 as const, label: "3 Rounds (Rec.)" },
+                  { value: 0 as const, label: "Endless" },
+                ].map((opt) => {
+                  const isActive = selectedTotalRounds === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      onClick={() => setSelectedTotalRounds(opt.value)}
+                      disabled={isCreating}
+                      data-testid={`match-length-pill-${opt.value}`}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
+                        isActive
+                          ? "bg-violet-50 border-violet-500 text-violet-900 ring-1 ring-violet-500"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:border-violet-400 hover:text-slate-900"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="pt-2 flex flex-col gap-2">
               <button
                 type="submit"
@@ -260,12 +321,12 @@ function CreateGroupDialog({
                 {isCreating ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    <span>Creating Group...</span>
+                    <span>Creating Room...</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4" />
-                    <span>Create Group</span>
+                    <span>Create Room</span>
                   </>
                 )}
               </button>
@@ -286,7 +347,7 @@ function CreateGroupDialog({
             {/* Created Group Details */}
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-500">Group Name</span>
+                <span className="text-xs font-semibold text-slate-500">Room Name</span>
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   Creator
                 </span>
@@ -299,61 +360,17 @@ function CreateGroupDialog({
               </p>
             </div>
 
-            {/* Invite Token Card - Only shown if authorized token returned */}
-            {createdGroup.invite_token && (
-              <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-700">Invite Token</span>
-                  <span className="text-[10px] text-slate-500 font-mono">12-char secure</span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div
-                    data-testid="invite-token-display"
-                    className="flex-1 px-3 py-2 rounded-lg bg-white border border-blue-200 font-mono text-sm sm:text-base text-slate-900 tracking-wider select-all"
-                  >
-                    {createdGroup.invite_token}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleCopyToken}
-                    className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg font-semibold text-xs transition-all duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                      copied
-                        ? "bg-emerald-600 text-white"
-                        : "bg-white text-blue-600 hover:bg-blue-50 border border-blue-200"
-                    }`}
-                    aria-label="Copy invite token"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                        <span>Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {copyError && (
-                  <p
-                    role="alert"
-                    className="mt-2 text-xs text-rose-600 flex items-center gap-1"
-                  >
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{copyError}</span>
-                  </p>
-                )}
-
-                <p className="mt-2.5 text-[11px] text-slate-500 leading-relaxed">
-                  Share this token or 5-character code with your friends so they can join your squad!
-                </p>
-              </div>
-            )}
+            <InviteSquadCard
+              squadName={createdGroup.name}
+              inviteCode={
+                createdGroup.invite_code ||
+                createdGroup.invite_token.slice(0, 5).toUpperCase()
+              }
+              inviteToken={
+                createdGroup.invite_code ||
+                createdGroup.invite_token.slice(0, 5).toUpperCase()
+              }
+            />
 
             <div className="flex flex-col gap-2 pt-1">
               <Link

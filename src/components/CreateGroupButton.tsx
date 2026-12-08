@@ -10,7 +10,7 @@ import {
 } from "@/components/ProfileSetupModal";
 import { CreateGroupModal } from "@/components/CreateGroupModal";
 import type { AvatarPreset } from "@/lib/validation/group";
-import type { CreateGroupSecureResult } from "@/lib/supabase/types";
+import type { CreateGroupSecureResult } from "@/lib/firebase/types";
 
 export function CreateGroupButton() {
   const { profile, initializeGuest, updateProfile } = useProfile();
@@ -120,27 +120,21 @@ export function CreateGroupButton() {
         type="button"
         onClick={handleMainButtonClick}
         className="group relative w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2.5 sm:gap-3 px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-semibold text-base sm:text-lg text-white bg-emerald-600 hover:bg-emerald-700 transition-all duration-200 shadow-sm active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 cursor-pointer"
-        aria-label="Create a group (Preview mode)"
+        aria-label="Start a Game"
       >
         <Sparkles className="w-5 h-5 text-white/90 shrink-0" />
-        <span>Create a Group</span>
+        <span>Start a Game</span>
         <ArrowRight className="w-5 h-5 text-white/80 group-hover:translate-x-1 transition-transform duration-200 shrink-0" />
       </button>
 
-      {/* Preview Mode / Status Indicator */}
-      <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500 font-medium text-center flex-wrap">
-        <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-        <span>Preview Mode • Group creation activates in Milestone 2</span>
-      </div>
-
-      {/* Direct Link to Join Group Flow */}
+      {/* Direct Link to Join Room Flow */}
       <Link
         href="/join"
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors py-1.5 px-3 rounded-lg hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 cursor-pointer"
       >
-        <span>Have an invite token?</span>
+        <span>Have a Room Code?</span>
         <span className="text-blue-600 underline underline-offset-2 hover:text-blue-700">
-          Join a Group →
+          Join with Room Code →
         </span>
       </Link>
 

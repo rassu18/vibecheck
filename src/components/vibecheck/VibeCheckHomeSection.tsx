@@ -8,10 +8,19 @@ import { SquadsDashboard } from "@/components/vibecheck/SquadsDashboard";
 import { CreateGroupModal } from "@/components/CreateGroupModal";
 import { ProfileSetupModal } from "@/components/ProfileSetupModal";
 import { CreateGroupButton } from "@/components/CreateGroupButton";
+import { LoadingScreen } from "@/components/vibecheck/LoadingScreen";
 
 export function VibeCheckHomeSection() {
-  const { user, profile, isLoading: isAuthLoading, initializeGuest, updateProfile } =
-    useProfile();
+  const {
+    user,
+    profile,
+    isLoading: isAuthLoading,
+    dailyBonusToast,
+    dismissDailyBonusToast,
+    initializeGuest,
+    updateProfile,
+    updateAvatar,
+  } = useProfile();
   const { squads, isLoading: isSquadsLoading, refreshSquads } = useSquadsList(
     user,
     isAuthLoading
@@ -28,7 +37,15 @@ export function VibeCheckHomeSection() {
     setIsCreateModalOpen(true);
   };
 
-  if (isAuthLoading || !user || !profile) {
+  if (isAuthLoading) {
+    return (
+      <section aria-label="Loading VibeCheck" className="w-full max-w-md mx-auto mb-8 sm:mb-10 min-w-0">
+        <LoadingScreen />
+      </section>
+    );
+  }
+
+  if (!user || !profile) {
     return (
       <section aria-label="Get Started" className="w-full max-w-md mx-auto mb-8 sm:mb-10 min-w-0">
         <CreateGroupButton />
@@ -44,8 +61,11 @@ export function VibeCheckHomeSection() {
     >
       <ProfileStatsBar
         profile={profile}
+        dailyBonusToast={dailyBonusToast}
+        onDismissDailyBonusToast={dismissDailyBonusToast}
         initializeGuest={initializeGuest}
         updateProfile={updateProfile}
+        updateAvatar={updateAvatar}
       />
 
       <SquadsDashboard

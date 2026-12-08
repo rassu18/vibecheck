@@ -6,7 +6,7 @@ import type {
   QuestionCategory,
   RoundVoteTally,
   RoundWinner,
-} from "@/lib/supabase/types";
+} from "@/lib/firebase/types";
 import { AVATAR_METAS } from "@/components/ProfileSetupModal";
 import type { AvatarPreset } from "@/lib/validation/group";
 import { CATEGORY_OPTIONS } from "@/components/game/StartGameCard";

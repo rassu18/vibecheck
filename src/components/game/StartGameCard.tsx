@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Play, Sparkles, AlertCircle, Loader2, Users } from "lucide-react";
-import type { QuestionCategory } from "@/lib/supabase/types";
+import type { QuestionCategory } from "@/lib/firebase/types";
 
 export interface StartGameCardProps {
   isCreator: boolean;

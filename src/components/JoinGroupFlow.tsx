@@ -2,6 +2,7 @@
 
 import React, { useState, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Users,
   ArrowRight,
@@ -12,9 +13,13 @@ import {
   KeyRound,
   Edit3,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import {
+  joinSquadViaInvite,
+  leaveSquad,
+  previewSquadInvite,
+} from "@/lib/firebase/service";
 import { validateInviteCodeOrToken, type AvatarPreset } from "@/lib/validation/group";
-import { useProfile } from "@/lib/hooks/useProfile";
+import { useProfile, type Profile } from "@/lib/hooks/useProfile";
 import {
   ProfileSetupModal,
   AVATAR_METAS,
@@ -22,15 +27,15 @@ import {
 import type {
   PreviewGroupInviteResult,
   JoinGroupViaInviteResult,
-} from "@/lib/supabase/types";
+} from "@/lib/firebase/types";
 
 export interface JoinGroupFlowProps {
   initialToken?: string;
 }
 
 export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
-  const { profile, initializeGuest, updateProfile } = useProfile();
-  const [supabase] = useState(() => createClient());
+  const router = useRouter();
+  const { user, profile, initializeGuest, updateProfile } = useProfile();
 
   const [token, setToken] = useState(initialToken);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -67,11 +72,11 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
     // Prevent duplicate preview submissions
     if (isPreviewing || isPreviewingRef.current) return;
 
-    // Validate 5-char squad code or 8-64 char invite token
+    // Validate 5-char Room Code
     const valResult = validateInviteCodeOrToken(token);
     if (!valResult.isValid || !valResult.value) {
       setValidationError(
-        valResult.error || "Please enter a valid 5-character squad code or invite token."
+        valResult.error || "Please enter a valid 5-character Room Code."
       );
       inputRef.current?.focus();
       return;
@@ -87,39 +92,16 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
     isPreviewingRef.current = true;
 
     try {
-      // Call preview_group_invite RPC (safe for both anon and authenticated)
-      const { data, error } = await supabase.rpc("preview_group_invite", {
-        p_invite_token: valResult.value,
-      });
+      const data = await previewSquadInvite(valResult.value);
 
-      if (error) {
+      if (!data.is_valid) {
         setPreviewError(
-          "Unable to preview invite. Please check your connection and try again."
+          data.message || "Invite link is invalid, expired, or disabled."
         );
         return;
       }
 
-      const legacyData = data as unknown as {
-        is_valid?: boolean;
-        valid?: boolean;
-        message?: string;
-        error?: string;
-      } | null;
-      const isValidInvite = Boolean(legacyData && (legacyData.is_valid || legacyData.valid));
-
-      if (!data || !isValidInvite) {
-        const msg =
-          legacyData?.message ||
-          legacyData?.error ||
-          "Invite link is invalid, expired, or disabled.";
-        setPreviewError(msg);
-        return;
-      }
-
-      setPreviewData({
-        ...(data as unknown as PreviewGroupInviteResult & { is_valid: true }),
-        is_valid: true,
-      });
+      setPreviewData(data);
     } catch (err: unknown) {
       const msg =
         err instanceof Error
@@ -132,12 +114,12 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
     }
   };
 
-  const executeJoin = async () => {
+  const executeJoin = async (explicitUid?: string) => {
     if (isJoining || isJoiningRef.current) return;
 
     const valResult = validateInviteCodeOrToken(token);
     if (!valResult.isValid || !valResult.value) {
-      setJoinError("Invalid invite code or token. Please re-check and try again.");
+      setJoinError("Invalid Room Code. Please re-check and try again.");
       return;
     }
 
@@ -146,18 +128,16 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
     isJoiningRef.current = true;
 
     try {
-      // Call join_group_via_invite with exact SQL contract
-      const { data, error } = await supabase.rpc("join_group_via_invite", {
-        p_invite_token: valResult.value,
-      });
-
-      if (error) {
-        setJoinError(error.message || "Failed to join group. Please try again.");
+      const uid = explicitUid || user?.uid || profile?.id;
+      if (!uid) {
+        setJoinError("Please set up your player profile before joining.");
         return;
       }
+      const data = await joinSquadViaInvite(uid, valResult.value);
 
       if (data && typeof data.group_id === "string") {
         setJoinResult(data);
+        router.push(`/room?id=${encodeURIComponent(data.group_id)}`);
       } else {
         setJoinError("Received unexpected response from server.");
       }
@@ -180,24 +160,21 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
       setIsProfileModalOpen(true);
       return;
     }
-    executeJoin();
+    void executeJoin();
   };
 
-  const handleProfileSuccess = () => {
-    // If onboarding was triggered to join, proceed with join now that user has profile
+  const handleProfileSuccess = (createdProfile?: Profile) => {
+    // Pass createdProfile.id directly so join does not read a stale closure before React re-renders
     if (!isEditingProfile) {
-      executeJoin();
+      void executeJoin(createdProfile?.id);
     }
   };
 
   const handleResetPreview = async () => {
-    if (joinResult && profile) {
+    const uid = user?.uid || profile?.id;
+    if (joinResult && uid) {
       try {
-        await supabase
-          .from("group_members")
-          .delete()
-          .eq("group_id", joinResult.group_id)
-          .eq("user_id", profile.id);
+        await leaveSquad(uid, joinResult.group_id);
       } catch {
         // best effort cleanup
       }
@@ -265,7 +242,7 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
                   Join a Game Room
                 </h1>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Enter the invite token or 5-char code shared by your room creator.
+                  Enter the 5-character Room Code shared by your host.
                 </p>
               </div>
             </div>
@@ -293,10 +270,10 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
                     htmlFor="invite-token-input"
                     className="text-xs font-semibold text-slate-700 block"
                   >
-                    Invite Token
+                    Room Code
                   </label>
                   <span className="text-[11px] text-slate-400 font-mono">
-                    5-char code or 8–64 chars
+                    5-char code
                   </span>
                 </div>
                 <input
@@ -307,7 +284,7 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
                   onChange={handleTokenChange}
                   disabled={isPreviewing}
                   maxLength={64}
-                  placeholder="e.g. abcd1234efgh or K7M9P"
+                  placeholder="e.g. K7M9P"
                   autoComplete="off"
                   className={`w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border ${
                     validationError ? "border-rose-500" : "border-slate-200"
@@ -440,7 +417,7 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
                 disabled={isJoining}
                 className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400 rounded-lg cursor-pointer disabled:opacity-50"
               >
-                Enter a different token
+                Enter a different Room Code
               </button>
             </div>
           </div>
@@ -498,13 +475,10 @@ export function JoinGroupFlow({ initialToken = "" }: JoinGroupFlowProps) {
                 <Link
                   href="/"
                   onClick={async () => {
-                    if (joinResult && profile) {
+                    const uid = user?.uid || profile?.id;
+                    if (joinResult && uid) {
                       try {
-                        await supabase
-                          .from("group_members")
-                          .delete()
-                          .eq("group_id", joinResult.group_id)
-                          .eq("user_id", profile.id);
+                        await leaveSquad(uid, joinResult.group_id);
                       } catch {
                         // best effort cleanup
                       }

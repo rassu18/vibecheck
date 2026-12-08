@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Loader2 } from "lucide-react";
-import type { GetSquadLeaderboardResult } from "@/lib/supabase/types";
+import type { GetSquadLeaderboardResult } from "@/lib/firebase/types";
 import { AVATAR_METAS } from "@/components/ProfileSetupModal";
 import type { AvatarPreset } from "@/lib/validation/group";
 

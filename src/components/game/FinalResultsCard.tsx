@@ -11,7 +11,7 @@ import {
   AlertCircle,
   HelpCircle,
 } from "lucide-react";
-import type { GameFinalResults, QuestionCategory } from "@/lib/supabase/types";
+import type { GameFinalResults, QuestionCategory } from "@/lib/firebase/types";
 import { AVATAR_METAS } from "@/components/ProfileSetupModal";
 import type { AvatarPreset } from "@/lib/validation/group";
 import { CATEGORY_OPTIONS } from "@/components/game/StartGameCard";

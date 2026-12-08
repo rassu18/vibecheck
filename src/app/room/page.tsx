@@ -1,20 +1,16 @@
 import React, { Suspense } from "react";
 import Link from "next/link";
 import { RoomContent } from "./RoomContent";
+import { BrandLogo } from "@/components/BrandLogo";
 
 export default function RoomPage() {
   return (
     <div className="min-h-screen flex flex-col justify-between bg-slate-50 text-slate-900 overflow-x-hidden">
       {/* Top Header */}
-      <header className="w-full border-b border-slate-200 bg-white/90 backdrop-blur-md sticky top-0 z-50">
-        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2">
-          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 shrink-0 group">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center shadow-sm shrink-0">
-              <span className="font-black text-white text-sm tracking-tighter">VC</span>
-            </div>
-            <span className="font-extrabold text-base sm:text-lg md:text-xl tracking-tight text-slate-900">
-              Vibe<span className="text-emerald-600">Check</span>
-            </span>
+      <header className="w-full border-b border-slate-200 bg-white/95 backdrop-blur-sm sticky top-0 z-50 pt-safe">
+        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+          <Link href="/" className="flex items-center shrink-0 group">
+            <BrandLogo size="md" />
           </Link>
 
           <Link

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Lock, Check, AlertCircle, Loader2, Sparkles } from "lucide-react";
-import type { GameParticipantState } from "@/lib/supabase/types";
+import type { GameParticipantState } from "@/lib/firebase/types";
 import { AVATAR_METAS } from "@/components/ProfileSetupModal";
 import type { AvatarPreset } from "@/lib/validation/group";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { QuestionCategory, QuestionTone } from "@/lib/supabase/types";
+import type { QuestionCategory, QuestionTone } from "@/lib/firebase/types";
 
 export interface DilemmaQuestionCardProps {
   prompt: string;
