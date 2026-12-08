@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VibeCheck: Party Polls — Party games for your inner circle</title>
+    <meta
+      name="description"
+      content="Create a room, share your 5-character Room Code, and vote on hilarious 5-question rounds with your friends."
+    />
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --text: #0f172a;
+        --muted: #475569;
+        --border: #e2e8f0;
+        --emerald: #059669;
+        --violet: #7c3aed;
+        --amber: #f59e0b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+      }
+      header {
+        width: 100%;
+        background: rgba(255, 255, 255, 0.95);
+        border-bottom: 1px solid var(--border);
+        position: sticky;
+        top: 0;
+        z-index: 50;
+      }
+      .header-inner {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 12px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        color: var(--text);
+        font-weight: 800;
+        font-size: 1.15rem;
+        letter-spacing: -0.02em;
+      }
+      .brand-grad {
+        background: linear-gradient(90deg, var(--emerald), var(--violet), var(--amber));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .nav-link {
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: var(--muted);
+        text-decoration: none;
+        padding: 6px 12px;
+        border-radius: 10px;
+      }
+      .nav-link:hover {
+        background: #f1f5f9;
+        color: var(--text);
+      }
+      main {
+        max-width: 960px;
+        width: 100%;
+        margin: 0 auto;
+        padding: 40px 20px 56px;
+        flex: 1;
+      }
+      .hero {
+        text-align: center;
+        max-width: 640px;
+        margin: 0 auto 40px;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: #fff;
+        border: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--muted);
+        margin-bottom: 18px;
+      }
+      h1 {
+        font-size: clamp(2rem, 5vw, 3rem);
+        line-height: 1.15;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        margin: 0 0 14px;
+      }
+      .highlight {
+        background: linear-gradient(90deg, var(--emerald), var(--violet));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .subtitle {
+        font-size: 1.05rem;
+        color: var(--muted);
+        margin: 0 0 26px;
+      }
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        justify-content: center;
+      }
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 13px 24px;
+        border-radius: 14px;
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #fff;
+        background: linear-gradient(90deg, var(--emerald), var(--violet));
+        text-decoration: none;
+        box-shadow: 0 4px 14px rgba(124, 58, 237, 0.22);
+      }
+      .btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 13px 22px;
+        border-radius: 14px;
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: var(--text);
+        background: #fff;
+        border: 1px solid var(--border);
+        text-decoration: none;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+      @media (min-width: 720px) {
+        .grid {
+          grid-template-columns: repeat(3, 1fr);
+        }
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 22px;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+      }
+      .card-icon {
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.2rem;
+        margin-bottom: 12px;
+      }
+      .card h2 {
+        font-size: 1rem;
+        margin: 0 0 6px;
+      }
+      .card p {
+        font-size: 0.9rem;
+        color: var(--muted);
+        margin: 0;
+      }
+      footer {
+        background: #fff;
+        border-top: 1px solid var(--border);
+        padding: 18px 20px;
+      }
+      .footer-inner {
+        max-width: 960px;
+        margin: 0 auto;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .footer-inner a {
+        color: var(--emerald);
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .footer-inner a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-inner">
+        <a href="./" class="brand">
+          <svg viewBox="0 0 64 64" width="32" height="32" aria-hidden="true">
+            <defs>
+              <linearGradient id="vcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#059669" />
+                <stop offset="65%" stop-color="#7C3AED" />
+                <stop offset="100%" stop-color="#F59E0B" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M14 8 H50 C54.4 8 58 11.6 58 16 V40 C58 44.4 54.4 48 50 48 H28 L16 57 C14.6 58 12.5 57 12.5 55.2 V48 H14 C9.6 48 6 44.4 6 40 V16 C6 11.6 9.6 8 14 8 Z"
+              fill="url(#vcGrad)"
+            />
+            <path
+              d="M21 29 L29 37 L45 19"
+              fill="none"
+              stroke="#FDE68A"
+              stroke-width="5.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="46" cy="18" r="2.6" fill="#FFFFFF" />
+          </svg>
+          <span>Vibe<span class="brand-grad">Check</span></span>
+        </a>
+        <a href="privacy.html" class="nav-link">Privacy Policy</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="pill">✨ Party Game for Friends</div>
+        <h1>Party games for your <span class="highlight">inner circle.</span></h1>
+        <p class="subtitle">
+          Create a room, share a 5-character Room Code on WhatsApp or SMS, and vote on hilarious
+          5-question rounds together with live leaderboards and superlative awards.
+        </p>
+        <div class="cta-row">
+          <span class="btn-primary">📱 Android App (com.vibecheck.squadpolls)</span>
+          <a href="privacy.html" class="btn-secondary">Read Privacy Policy</a>
+        </div>
+      </section>
+
+      <section class="grid" aria-label="Game Highlights">
+        <article class="card">
+          <div class="card-icon" style="background: #ecfdf5;">⚡</div>
+          <h2>5-Character Room Codes</h2>
+          <p>
+            Start a room in seconds and invite your friends with a quick 5-character Room Code—no
+            passwords or email sign-ups required.
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon" style="background: #f5f3ff;">🏆</div>
+          <h2>3-Round Matches &amp; Points</h2>
+          <p>
+            Earn Spotlight and Crowd-Reader points across 3 rounds, unlock superlative badges, and
+            crown your Match Champion.
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon" style="background: #fffbeb;">🔒</div>
+          <h2>Secret Anonymous Votes</h2>
+          <p>
+            Votes stay private until every active player locks in—keeping every reveal fair,
+            playful, and full of surprises.
+          </p>
+        </article>
+      </section>
+    </main>
+
+    <footer>
+      <div class="footer-inner">
+        <span>&copy; 2026 VibeCheck: Party Polls (com.vibecheck.squadpolls).</span>
+        <a href="privacy.html">Privacy Policy</a>
+      </div>
+    </footer>
+  </body>
+</html>
